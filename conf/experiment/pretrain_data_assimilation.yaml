@@ -17,6 +17,7 @@ print_config: false
 debug: false
 random_seed: 111
 
+lightning_module_checkpoint: null
 assimilation_network_checkpoint: null
 time_step: 0.01
 rollout_length: 25

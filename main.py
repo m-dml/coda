@@ -30,8 +30,14 @@ def main(cfg: DictConfig):
         callbacks = init_callbacks(cfg, console_logger)
         trainer = init_trainer(cfg, logger, callbacks, console_logger)
 
-        lightning_module = init_lightning_module(cfg, console_logger)
 
+        # load lightning module from checkpoint if provided
+        if cfg.lightning_module_checkpoint:
+            console_logger.info("Loading lightning module from checkpoint")
+            lightning_module = torch.load(cfg.lightning_module_checkpoint, map_location="cpu")
+        else:
+            lightning_module = init_lightning_module(cfg, console_logger)
+            
         # load assimilation network from checkpoint if provided (used for parametrization learning)
         if cfg.assimilation_network_checkpoint:
             console_logger.info("Loading assimilation network from checkpoint")

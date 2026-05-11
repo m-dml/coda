@@ -90,6 +90,7 @@ class Config:
     assimilation_network: Any = MISSING
     loss: Any = MISSING
     lightning_module: Any = MISSING
+    lightning_module_checkpoint: Any = None
     assimilation_network_checkpoint: Any = None
     optimizer: Any = MISSING
 
