@@ -1,0 +1,35 @@
+# @package _global_
+defaults:
+  - override /sampling_strategy: weak_constraint_debug
+  - override /feature_builder: masked_observations_feature_builder_base
+  - override /loader: l96_one_level_slow_variables
+  - override /assimilation_network: unet_2d_to_1d
+  - override /lightning_trainer@trainer: trainer_base
+  - override /optimizer@optimizer: adam_base
+  - override /lightning_module: coda_lightning_module_base
+  - override /forward_operator: l96_forward_operator_base
+
+  - _self_ # should be last in defaults list to override everything in structured config with here defined values
+
+output_dir_base_path: "."
+print_config: false
+debug: false
+random_seed: 111
+
+trainer:
+  max_epochs: 1
+  log_every_n_steps: 1000
+  val_check_interval: 0.5
+  detect_anomaly: false
+  fast_dev_run: true
+  deterministic: false
+  devices: 1
+
+hydra:
+  job:
+    chdir: true
+  sweep:
+    dir: ${output_dir_base_path}/data_assimilation/multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    subdir: ${hydra.job.num}
+  run:
+    dir: ${output_dir_base_path}/data_assimilation/outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}

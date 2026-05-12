@@ -1,0 +1,33 @@
+defaults:
+  - base_config
+  - /hydra/callbacks:
+      - log_git_hash
+  - sampling_strategy: weak_constraint_base
+  - feature_builder: masked_observations_feature_builder_base
+  - loader: l96_one_level_slow_variables.yaml
+  - assimilation_network: unet_2d_to_1d
+  - lightning_trainer@trainer: trainer_base
+  - optimizer@optimizer: adam_base
+  - lightning_module: coda_lightning_module_base
+  - forward_operator: l96_forward_operator_base
+  - lightning_logger: wandb_logger_base
+
+  - override hydra/launcher: local
+  - override hydra/hydra_logging: colorlog
+  - override hydra/job_logging: colorlog
+
+  - _self_ # should be last in defaults list to override everything in structured config with here defined values
+
+output_dir_base_path: "."
+print_config: true
+debug: false
+random_seed: 111
+
+hydra:
+  job:
+    chdir: true
+  sweep:
+    dir: ${output_dir_base_path}/multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    subdir: ${hydra.job.num}
+  run:
+    dir: ${output_dir_base_path}/outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}

@@ -1,0 +1,12 @@
+defaults:
+  - weak_constraint_base
+  - _self_
+
+a1: 25
+a2: 25
+b1: 25
+b2: 25
+w: 25
+r: 25
+s: 1
+alpha: 1.0

@@ -1,6 +1,7 @@
 # working directory
 outputs/
 _data/
+_version.py
 
 # IDE files
 .idea/
