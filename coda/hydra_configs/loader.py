@@ -39,7 +39,9 @@ class GOTMNPZDDataLoader:
     train_valid_split: float = 0.8
     shuffle_train: bool = True
     shuffle_valid: bool = False
+    shuffle_test: bool = False
     batch_size: int = 1
+    batch_size_test: Any = "same"
     drop_last_batch: bool = False
     num_workers: int = 0
     pin_memory: bool = False

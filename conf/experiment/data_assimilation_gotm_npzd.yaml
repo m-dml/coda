@@ -28,8 +28,8 @@ sampling_strategy:
   alpha: 1.0
 
 forward_operator:
-  path_fabm_file: "/home/vadim/Dev/refactored-coda/_data/gotm_npzd/fabm.yaml"
-  path_gotm_file: "/home/vadim/Dev/refactored-coda/_data/gotm_npzd/gotm.yaml"
+  path_fabm_file: "/home/vadim/Dev/refactored-coda/_data/gotm_npzd/base_simulation_10y/fabm.yaml"
+  path_gotm_file: "/home/vadim/Dev/refactored-coda/_data/gotm_npzd/base_simulation_10y/gotm.yaml"
   device: "cpu"
 
 trainer:

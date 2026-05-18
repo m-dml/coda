@@ -2,7 +2,11 @@ defaults:
   - gotm_npzd_base
   - _self_
 
-path_output_file: "/home/vadim/Dev/refactored-coda/_data/gotm_npzd/nns_annual.nc"
+path_output_file: "/home/vadim/Dev/refactored-coda/_data/gotm_npzd/base_simulation_10y/nns_annual.nc"
+train_start_date: "2000-01-02 00:00:00"
+train_end_date: "2008-12-31 23:00:00"
+test_start_date: "2009-01-01 00:00:00"
+test_end_date: "2010-01-01 00:00:00"
 observed_var_names: ["npzd_det", "npzd_zoo", "npzd_phy", "npzd_nut"]
 dynamic_input_names: ["I_0", "h", "nuh", "z", "zeta"]
 noise_amplitude:

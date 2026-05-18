@@ -9,7 +9,7 @@ from adda.system.state import State
 from tensordict import TensorDict  # type: ignore[import-untyped]
 
 from coda.data.helpers import restrict_time_domain_by_index
-from coda.data.sampling import Sample, StrongConstraintStrategy, WeakConstraintStrategy
+from coda.data.sampling import InferenceStrategy, StrongConstraintStrategy, WeakConstraintStrategy, Sample
 
 
 class FeatureBuilder(ABC):
@@ -182,7 +182,12 @@ class MaskedObservationsFeatureBuilder(FeatureBuilder):
         return features
 
     def build(self, sample: Sample) -> tuple[torch.Tensor, torch.Tensor]:
-        if isinstance(sample.strategy, StrongConstraintStrategy):
+        if isinstance(sample.strategy, InferenceStrategy):
+            return self._build_single_input(
+                y=self.restrict_time_domain_by_bound(y=sample.observation, bound=sample.strategy.first_ic_bound),
+                ab=sample.strategy.first_ic_ab,
+            )
+        elif isinstance(sample.strategy, StrongConstraintStrategy):
             return self._build_single_input(
                 y=self.restrict_time_domain_by_bound(y=sample.observation, bound=sample.strategy.first_ic_bound),
                 ab=sample.strategy.first_ic_ab,
