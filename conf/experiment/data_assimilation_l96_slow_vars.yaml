@@ -6,7 +6,7 @@ defaults:
   - override /assimilation_network: unet_2d_to_1d
   - override /lightning_trainer@trainer: trainer_base
   - override /optimizer@optimizer: adam_base
-  - override /lightning_module: coda_lightning_module_base
+  - override /lightning_module: masked_observations_da_model_base
   - override /forward_operator: l96_forward_operator_base
 
   - _self_ # should be last in defaults list to override everything in structured config with here defined values

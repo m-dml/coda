@@ -9,10 +9,10 @@ from hydra.conf import MISSING
 
 
 @dataclass
-class CODALightning:
+class MaskedObservationsDAModel:
     """Lightning module for CODA."""
 
-    _target_: str = "coda.modules.lightning.CODALightningModule"
+    _target_: str = "coda.modules.lightning.MaskedObservationsDAModel"
     _recursive_: bool = False
     optimizer: Any = MISSING
     feature_builder: Any = MISSING

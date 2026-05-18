@@ -11,7 +11,7 @@ from mdml_tools.utils import add_hydra_models_to_config_store
 
 from coda.hydra_configs.feature_builder import MaskedObservationsFeatureBuilder
 from coda.hydra_configs.forward_operator import GOTMNPZDForwardOperator, L96ForwardOperator
-from coda.hydra_configs.lightning import CODALightning
+from coda.hydra_configs.lightning import MaskedObservationsDAModel
 from coda.hydra_configs.loader import GOTMNPZDDataLoader, Lorenz96DataLoader
 from coda.hydra_configs.network import (
     ConvolutionalDecoder,
@@ -56,7 +56,7 @@ def register_configs() -> None:
     cs.store(name="wandb_logger_base", node=WandbLogger, group="lightning_logger")
 
     # lightning modules
-    cs.store(name="coda_lightning_module_base", node=CODALightning, group="lightning_module")
+    cs.store(name="masked_observations_da_model_base", node=MaskedObservationsDAModel, group="lightning_module")
 
     # forward operators
     forward_operator_group = "forward_operator"
@@ -116,3 +116,17 @@ class WandbLogger:
     experiment: Any = None
     prefix: str = ""
     checkpoint_name: Any = None
+
+
+@dataclass
+class TensorBoardLogger:
+    """TensorBoard logger for lightning."""
+
+    _target_: str = "pytorch_lightning.loggers.TensorBoardLogger"
+    _recursive_: bool = False
+    save_dir: str = "."
+    name: Any = None
+    version: Any = None
+    log_graph: bool = False
+    prefix: str = ""
+    default_hp_metric: bool = False

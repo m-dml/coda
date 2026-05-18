@@ -15,19 +15,14 @@ from coda.forward_operator.base import ForwardOperator
 # - [ ] add logging metrics during training and validation
 # - [ ] see how to change number of outputs in feature builder (for now we have 2 outputs)
 
-# Stage 2: extend to learning correction for forward operator
-# - [ ] add lorenz96 two level observation case
-# - [ ] add lorenz96 two level observation case with learning correction
-# - [ ] add learning correction to npzd model
-# - [ ] change naming for lightning modules
-# potential names:
+# Stage 2: set pipeline for learning correction for forward operator
 # MaskedObservationsDAModel - when we train data assimilation network
 # MaskedObservationsCODAModel - when we learn a parametrization for the forward operator
 
 # Stage 3: multi-stream observation case
 
 
-class CODALightningModule(pl.LightningModule):
+class MaskedObservationsDAModel(pl.LightningModule):
     def __init__(
         self,
         optimizer: DictConfig,

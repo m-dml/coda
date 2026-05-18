@@ -8,9 +8,9 @@ defaults:
   - assimilation_network: unet_2d_to_1d
   - lightning_trainer@trainer: trainer_base
   - optimizer@optimizer: adam_base
-  - lightning_module: coda_lightning_module_base
+  - lightning_module: masked_observations_da_model_base
   - forward_operator: l96_forward_operator_base
-  - lightning_logger: wandb_logger_base
+  - lightning_logger: tensorboard_logger_base
 
   - override hydra/launcher: local
   - override hydra/hydra_logging: colorlog
