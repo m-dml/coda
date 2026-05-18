@@ -23,6 +23,10 @@ class SamplingStrategy(ABC):
     """
 
     @abstractmethod
+    def inference_strategy(self) -> "InferenceStrategy":
+        """Return inference strategy for this sampling strategy."""
+    
+    @abstractmethod
     def sampling_indexes_map(self, number_of_observations: int) -> torch.Tensor:
         """Define sampling indexes map for given number of observations.
 
@@ -56,6 +60,41 @@ class SamplingStrategy(ABC):
             dim=1,
         )
         return sampling_map
+
+
+@dataclass
+class InferenceStrategy(SamplingStrategy):
+    """Inference sampling strategy.
+
+    This strategy is used to sample data for inference.
+    Use this strategy to compute analirys using trained data assimilation model.
+
+     Args:
+        a (int): number of time steps from the past in relation to the initial state
+        b (int): number of time steps from the future in relation to the initial state
+        s (int): shift between sampled windows (-a, a+b)
+    """
+
+    a: int
+    b: int
+    s: int
+
+    def __post_init__(self):
+        self.first_ic_bound = (0, self.a + self.b + 1)
+
+
+    def sampling_indexes_map(self, number_of_observations: int) -> torch.Tensor:
+        """Define sampling indexes map for given number of observations.
+
+        Indexes computed considering following constrains:
+        - left from the initial state should be availabe 'a' observed time steps
+        - right from the initial state should be availabe 'b' observed time steps
+        - shift between sampled windows is 's' (between left bounds of samples)
+        """
+        i_start = self.a
+        i_end = number_of_observations - self.b
+        i_pos = torch.arange(i_start, i_end, self.s)
+        return torch.stack([i_pos - self.a, i_pos + self.b + 1])
 
 
 @dataclass
@@ -112,6 +151,9 @@ class StrongConstraintStrategy(SamplingStrategy):
         i_end = number_of_observations - right_offset
         i_pos = torch.arange(i_start, i_end, self.s)
         return torch.stack([i_pos - left_offset, i_pos + right_offset + 1])
+
+    def inference_strategy(self) -> InferenceStrategy:
+        return InferenceStrategy(a=self.a, b=self.b, s=self.s)
 
 
 @dataclass
@@ -222,41 +264,9 @@ class WeakConstraintStrategy(SamplingStrategy):
         sigma = TensorDict(sigma, batch_size=state_example.fields.batch_size)
 
         return DiagonalGaussian(mean, sigma)
-
-
-@dataclass
-class InferenceStrategy(SamplingStrategy):
-    """Inference sampling strategy.
-
-    This strategy is used to sample data for inference.
-    Use this strategy to compute analirys using trained data assimilation model.
-
-     Args:
-        a (int): number of time steps from the past in relation to the initial state
-        b (int): number of time steps from the future in relation to the initial state
-        s (int): shift between sampled windows (-a, a+b)
-    """
-
-    a: int
-    b: int
-    s: int
-
-    def __post_init__(self):
-        self.first_ic_bound = (0, self.a + self.b + 1)
-
-    def sampling_indexes_map(self, number_of_observations: int) -> torch.Tensor:
-        """Define sampling indexes map for given number of observations.
-
-        Indexes computed considering following constrains:
-        - left from the initial state should be availabe 'a' observed time steps
-        - right from the initial state should be availabe 'b' observed time steps
-        - shift between sampled windows is 's' (between left bounds of samples)
-        """
-        i_start = self.a
-        i_end = number_of_observations - self.b
-        i_pos = torch.arange(i_start, i_end, self.s)
-        return torch.stack([i_pos - self.a, i_pos + self.b + 1])
     
+    def inference_strategy(self) -> InferenceStrategy:
+        return InferenceStrategy(a=self.a1, b=self.b1, s=self.s)
 
 
 @dataclass

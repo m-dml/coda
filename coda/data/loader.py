@@ -41,12 +41,6 @@ class BaseDataLoader(pl.LightningDataModule):
         Call this method before calling setup to avoid RuntimeError.
         """
         self.strategy = strategy
-        if isinstance(strategy, StrongConstraintStrategy):
-            self._inference_strategy = InferenceStrategy(a=strategy.a, b=strategy.b, s=strategy.s)
-        elif isinstance(strategy, WeakConstraintStrategy):
-            self._inference_strategy = InferenceStrategy(a=strategy.a1, b=strategy.b1, s=strategy.s)
-        else:
-            raise ValueError(f"Unsupported strategy type: {type(strategy)}")
 
     def _get_batch_size_test(self) -> int:
         if isinstance(self.batch_size_test, int):
@@ -247,14 +241,13 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         end_date: str,
         mode: Literal["train", "test"] = "train",
         ) -> State:
-        the_strategy = self._inference_strategy if mode == "test" else self.strategy
         start_date = datetime.strptime(start_date, "%Y-%m-%d %H:%M:%S")
         end_date = datetime.strptime(end_date, "%Y-%m-%d %H:%M:%S")
         idx = [i for i, t in enumerate(self.date_time_axis) if start_date <= t <= end_date]
         start_time_axis = self.date_time_axis[idx[0]]
         end_time_axis = self.date_time_axis[idx[-1]]
         dataset = MaskedObservationsDataset(
-            strategy=the_strategy,
+            strategy=self.strategy.inference_strategy() if mode == "test" else self.strategy,
             observation=observation_set.restrict_time_domain(start_time_axis, end_time_axis),
             operators=operator.restrict_time_domain(start_time_axis, end_time_axis),
             ground_truth=ground_truth.restrict_time_domain(start_time_axis, end_time_axis),
