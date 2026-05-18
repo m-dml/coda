@@ -25,7 +25,7 @@ class SamplingStrategy(ABC):
     @abstractmethod
     def inference_strategy(self) -> "InferenceStrategy":
         """Return inference strategy for this sampling strategy."""
-    
+
     @abstractmethod
     def sampling_indexes_map(self, number_of_observations: int) -> torch.Tensor:
         """Define sampling indexes map for given number of observations.
@@ -81,7 +81,6 @@ class InferenceStrategy(SamplingStrategy):
 
     def __post_init__(self):
         self.first_ic_bound = (0, self.a + self.b + 1)
-
 
     def sampling_indexes_map(self, number_of_observations: int) -> torch.Tensor:
         """Define sampling indexes map for given number of observations.
@@ -264,7 +263,7 @@ class WeakConstraintStrategy(SamplingStrategy):
         sigma = TensorDict(sigma, batch_size=state_example.fields.batch_size)
 
         return DiagonalGaussian(mean, sigma)
-    
+
     def inference_strategy(self) -> InferenceStrategy:
         return InferenceStrategy(a=self.a1, b=self.b1, s=self.s)
 

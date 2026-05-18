@@ -1,22 +1,19 @@
 """Module containing dataloaders used in this repo."""
-from typing import Literal, Union, Optional
 from datetime import datetime
+from typing import Literal, Optional, Union
 
 import h5py
 import netCDF4 as nc
 import pytorch_lightning as pl
 import torch
-from tensordict import TensorDict
-from torch.utils.data import DataLoader, Dataset
-
-
 from adda.observation.data import MaskedStateObservationSet
 from adda.observation.operators import MaskedIidGaussianObsOp, random_sparse_noisy_obs
 from adda.system.state import State
-
+from tensordict import TensorDict
+from torch.utils.data import DataLoader, Dataset
 
 from coda.data.helpers import split_adda_object_over_batch
-from coda.data.sampling import InferenceStrategy, SamplingStrategy, StrongConstraintStrategy, WeakConstraintStrategy
+from coda.data.sampling import SamplingStrategy
 from coda.data.sythetic import collate_samples, MaskedObservationsDataset
 
 
@@ -75,7 +72,7 @@ class BaseDataLoader(pl.LightningDataModule):
         )
 
     def test_dataloader(self) -> DataLoader:
-        batch_size = self._get_batch_size_test()
+        self._get_batch_size_test()
         return DataLoader(
             dataset=self.test_data,
             shuffle=self.shuffle_test,
@@ -85,6 +82,7 @@ class BaseDataLoader(pl.LightningDataModule):
             pin_memory=self.pin_memory,
             collate_fn=collate_samples,
         )
+
 
 class Lorenz96DataLoader(BaseDataLoader):
     def __init__(
@@ -182,7 +180,6 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         self.test_start_date = test_start_date
         self.test_end_date = test_end_date
 
-
     @staticmethod
     def __load_variables_by_names(ds: nc.Dataset, names: list[str], time_axis: torch.Tensor) -> State:
         variables = {}
@@ -196,8 +193,8 @@ class GOTMNPZDDataLoader(BaseDataLoader):
     def load_original_simulation_data(self):
         ds = nc.Dataset(self._path_output_file)
         self.date_time_axis = nc.num2date(
-            ds[self._time_key][:], 
-            units=ds[self._time_key].units, 
+            ds[self._time_key][:],
+            units=ds[self._time_key].units,
             calendar=getattr(ds[self._time_key], "calendar", "standard"),
             only_use_python_datetimes=True,
             only_use_cftime_datetimes=False,
@@ -212,7 +209,7 @@ class GOTMNPZDDataLoader(BaseDataLoader):
     ) -> tuple[MaskedIidGaussianObsOp, MaskedStateObservationSet]:
         hours = torch.array([t.hour for t in torch.asarray(self.date_time_axis).ravel()])
         idx = torch.flatnonzero(hours == 12)
-        
+
         _mask = torch.full_like(observed_vars.fields, False, dtype=torch.bool)
         # unmask every day at 12:00 (usual observation time)
         for key in self.observed_vars_names:
@@ -230,17 +227,17 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         for key in self.observed_vars_names:
             torch.clamp_min_(observation_set.state.fields[key], 0.0)
         return operator, observation_set
-    
+
     def _get_dataset_by_date_time_range(
-        self, 
-        dynamic_inputs: State, 
+        self,
+        dynamic_inputs: State,
         ground_truth: State,
         operator: MaskedIidGaussianObsOp,
         observation_set: MaskedStateObservationSet,
         start_date: str,
         end_date: str,
         mode: Literal["train", "test"] = "train",
-        ) -> State:
+    ) -> State:
         start_date = datetime.strptime(start_date, "%Y-%m-%d %H:%M:%S")
         end_date = datetime.strptime(end_date, "%Y-%m-%d %H:%M:%S")
         idx = [i for i, t in enumerate(self.date_time_axis) if start_date <= t <= end_date]
@@ -255,18 +252,16 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         )
         return dataset
 
-
     def setup(self, *args, **kwargs):
         dynamic_inputs, ground_truth = self.load_original_simulation_data()
         operator, observation_set = self._daily_pseudo_observations(ground_truth)
 
-                
         _dataset = self._get_dataset_by_date_time_range(
-            dynamic_inputs, 
-            ground_truth, 
-            operator, 
-            observation_set, 
-            self.train_start_date, 
+            dynamic_inputs,
+            ground_truth,
+            operator,
+            observation_set,
+            self.train_start_date,
             self.train_end_date,
             mode="train",
         )
@@ -274,13 +269,13 @@ class GOTMNPZDDataLoader(BaseDataLoader):
             _dataset,
             [self.train_valid_split, 1 - self.train_valid_split],
         )
-    
+
         self.test_data = self._get_dataset_by_date_time_range(
-            dynamic_inputs, 
-            ground_truth, 
-            operator, 
-            observation_set, 
-            self.test_start_date, 
+            dynamic_inputs,
+            ground_truth,
+            operator,
+            observation_set,
+            self.test_start_date,
             self.test_end_date,
             mode="test",
         )

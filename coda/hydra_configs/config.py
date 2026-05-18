@@ -28,11 +28,11 @@ from coda.hydra_configs.strategy import StrongConstraintStrategy, WeakConstraint
 def register_configs() -> None:
     """Register all structired hydra configs.
 
-    Stores all structired hydra configs in a singelton ConfigStore instance.
-    Structired configs are used to be able check that all passed configs are valid and have correct type.
+    Stores all structired hydra configs in a singelton ConfigStore instance. Structired configs are used to be able
+    check that all passed configs are valid and have correct type.
 
-    Import your structired config dataclass and register it here in the corresponding config group if you
-    extend functionality of the package.
+    Import your structired config dataclass and register it here in the corresponding config group if you extend
+    functionality of the package.
     """
     cs = ConfigStore.instance()
     # add hydra models from mdml_tools
@@ -103,6 +103,7 @@ class Config:
 @dataclass
 class WandbLogger:
     """Wandb logger for lightning."""
+
     _target_: str = "pytorch_lightning.loggers.WandbLogger"
     _recursive_: bool = False
     name: Any = None

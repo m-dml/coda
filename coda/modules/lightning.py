@@ -1,4 +1,5 @@
 from typing import Literal
+
 import hydra
 import pytorch_lightning as pl
 import torch
@@ -9,7 +10,6 @@ from coda.data.feature_builder import FeatureBuilder
 from coda.data.helpers import restrict_time_domain_by_index
 from coda.data.sampling import Sample
 from coda.forward_operator.base import ForwardOperator
-
 
 # Stage 1: set pipeline for training DA network
 # - [ ] add logging metrics during training and validation
@@ -25,6 +25,7 @@ from coda.forward_operator.base import ForwardOperator
 # MaskedObservationsCODAModel - when we learn a parametrization for the forward operator
 
 # Stage 3: multi-stream observation case
+
 
 class CODALightningModule(pl.LightningModule):
     def __init__(

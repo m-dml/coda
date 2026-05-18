@@ -9,7 +9,7 @@ from adda.system.state import State
 from tensordict import TensorDict  # type: ignore[import-untyped]
 
 from coda.data.helpers import restrict_time_domain_by_index
-from coda.data.sampling import InferenceStrategy, StrongConstraintStrategy, WeakConstraintStrategy, Sample
+from coda.data.sampling import InferenceStrategy, Sample, StrongConstraintStrategy, WeakConstraintStrategy
 
 
 class FeatureBuilder(ABC):

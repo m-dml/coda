@@ -31,7 +31,7 @@ class MaskedObservationsDataset(Dataset):
         self.__setup_sampling_map()
 
     def __check_input_data_objects(self):
-        """check that every list has nessesery number of objects and that objects have the same length."""
+        """Check that every list has nessesery number of objects and that objects have the same length."""
 
     @staticmethod
     def __wrap_into_list(item: Any) -> list[Any]:
