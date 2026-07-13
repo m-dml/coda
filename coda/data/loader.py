@@ -1,9 +1,10 @@
 """Module containing dataloaders used in this repo."""
 from datetime import datetime
-from typing import Literal, Optional, Union
+from typing import Literal, Union
 
 import h5py
 import netCDF4 as nc
+import numpy as np
 import pytorch_lightning as pl
 import torch
 from adda.observation.data import MaskedStateObservationSet
@@ -24,7 +25,7 @@ class BaseDataLoader(pl.LightningDataModule):
     shuffle_valid: bool = False
     shuffle_test: bool = False
     batch_size: int = 1
-    batch_size_test: Optional[int, Literal["single_pass", "same"]] = "same"
+    batch_size_test: Union[int, Literal["single_pass", "same"]] = "same"
     drop_last_batch: bool = False
     num_workers: int = 0
     pin_memory: bool = False
@@ -150,27 +151,32 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         train_end_date: str,
         test_start_date: str,
         test_end_date: str,
-        observed_var_names: list[str] = ["npzd_det", "npzd_zoo", "npzd_phy", "npzd_nut"],
+        observed_var_names: list[str] = ["npzd_nut", "npzd_phy", "npzd_zoo", "npzd_det"],
+        obervation_time: list[int] = [0, 6, 12, 18],
+        obs_scale_factor: dict[str, float] = 0.05,
         dynamic_input_names: list[str] = ["I_0", "h", "nuh", "z", "zeta"],
-        noise_amplitude: Union[float, dict[str, float]] = 1.0,
         train_valid_split: float = 0.8,
         shuffle_train: bool = True,
         shuffle_valid: bool = False,
         shuffle_test: bool = False,
         batch_size: int = 1,
-        batch_size_test: Optional[int, Literal["single_pass", "same"]] = "same",
+        batch_size_test: Union[int, Literal["single_pass", "same"]] = "same",
         drop_last_batch: bool = False,
         num_workers: int = 0,
         pin_memory: bool = False,
     ):
         super().__init__()
         self._path_output_file = path_output_file
-        self.sigma = noise_amplitude
         self.observed_vars_names = observed_var_names
+        self.obervation_time = obervation_time
         self.dynamic_input_names = dynamic_input_names
         self.train_valid_split = train_valid_split
         self.shuffle_train = shuffle_train
         self.shuffle_valid = shuffle_valid
+        if isinstance(obs_scale_factor, float):
+            self.obs_scale_factor = {key: obs_scale_factor for key in observed_var_names}
+        else:
+            self.obs_scale_factor = obs_scale_factor
         self.batch_size = batch_size
         self.drop_last_batch = drop_last_batch
         self.num_workers = num_workers
@@ -207,23 +213,27 @@ class GOTMNPZDDataLoader(BaseDataLoader):
     def _daily_pseudo_observations(
         self, observed_vars: State
     ) -> tuple[MaskedIidGaussianObsOp, MaskedStateObservationSet]:
-        hours = torch.array([t.hour for t in torch.asarray(self.date_time_axis).ravel()])
-        idx = torch.flatnonzero(hours == 12)
+        hours = torch.tensor([t.hour for t in np.asarray(self.date_time_axis).ravel()])
+        idx = torch.nonzero(torch.isin(hours, torch.tensor(self.obervation_time))).squeeze(-1)
+
+        # the observations on the fast variables are less noisy (which reflects their smaller variability)
 
         _mask = torch.full_like(observed_vars.fields, False, dtype=torch.bool)
-        # unmask every day at 12:00 (usual observation time)
+        # unmask observation time
         for key in self.observed_vars_names:
             _mask[key][:, idx, ...] = True
         _mask = State(_mask, time_axis=observed_vars.time_axis)
 
         # unmask every day at 12:00 (usual observation time)
         _sigma = torch.full_like(observed_vars.fields, 0, dtype=torch.float32)
+        obs_noise = observed_vars.fields.std().to(dtype=torch.float32)
         for key in self.observed_vars_names:
-            _sigma[key][:, idx, ...] = self.sigma[key]
+            _sigma[key][:, idx, ...] = obs_noise[key] * self.obs_scale_factor[key]
         _sigma = State(_sigma, time_axis=observed_vars.time_axis)
 
         operator = MaskedIidGaussianObsOp(mask=_mask, sigma=_sigma)
         observation_set = operator.sample(observed_vars)
+        torch.save(observation_set, "observation_set.pt")
         for key in self.observed_vars_names:
             torch.clamp_min_(observation_set.state.fields[key], 0.0)
         return operator, observation_set
@@ -241,8 +251,8 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         start_date = datetime.strptime(start_date, "%Y-%m-%d %H:%M:%S")
         end_date = datetime.strptime(end_date, "%Y-%m-%d %H:%M:%S")
         idx = [i for i, t in enumerate(self.date_time_axis) if start_date <= t <= end_date]
-        start_time_axis = self.date_time_axis[idx[0]]
-        end_time_axis = self.date_time_axis[idx[-1]]
+        start_time_axis = self.time_axis[idx[0]]
+        end_time_axis = self.time_axis[idx[-1]]
         dataset = MaskedObservationsDataset(
             strategy=self.strategy.inference_strategy() if mode == "test" else self.strategy,
             observation=observation_set.restrict_time_domain(start_time_axis, end_time_axis),

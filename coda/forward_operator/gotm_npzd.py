@@ -11,7 +11,7 @@ from coda.forward_operator.base import ForwardOperator
 
 
 class GOTMNPZDForwardOperator(ForwardOperator):
-    __default_tracer_keys_npzd: list[str] = ["npzd_det", "npzd_zoo", "npzd_phy", "npzd_nut"]
+    __default_tracer_keys_npzd: list[str] = ["npzd_nut", "npzd_phy", "npzd_zoo", "npzd_det"]
 
     def __init__(
         self,
@@ -86,39 +86,3 @@ class GOTMNPZDForwardOperator(ForwardOperator):
         }
         integrated_dict = TensorDict(integrated_dict, batch_size=x.fields.batch_size)
         return State(integrated_dict, time_axis=x.time_axis + dt)
-
-
-# TensorDict(
-#     fields={
-#         pelagic: Tensor(shape=torch.Size([8, 4, 110]), device=cpu, dtype=torch.float64, is_shared=False)},
-#     batch_size=torch.Size([8]),
-#     device=None,
-#     is_shared=False)
-# TensorDict(
-#     fields={
-#         I_0: Tensor(shape=torch.Size([8, 1]), device=cpu, dtype=torch.float64, is_shared=True),
-#         h: Tensor(shape=torch.Size([8, 1, 110]), device=cpu, dtype=torch.float64, is_shared=True),
-#         nuh: Tensor(shape=torch.Size([8, 1, 111]), device=cpu, dtype=torch.float64, is_shared=True),
-#         z: Tensor(shape=torch.Size([8, 1, 110]), device=cpu, dtype=torch.float32, is_shared=True),
-#         zeta: Tensor(shape=torch.Size([8, 1]), device=cpu, dtype=torch.float64, is_shared=True)},
-#     batch_size=torch.Size([8]),
-#     device=None,
-#     is_shared=False)
-
-
-# TensorDict(
-#     fields={
-#         pelagic: Tensor(shape=torch.Size([43824, 4, 110]), device=cpu, dtype=torch.float64, is_shared=False)},
-#     batch_size=torch.Size([43824]),
-#     device=cpu,
-#     is_shared=False)
-# TensorDict(
-#     fields={
-#         I_0: Tensor(shape=torch.Size([43824]), device=cpu, dtype=torch.float64, is_shared=False),
-#         h: Tensor(shape=torch.Size([43824, 1, 110]), device=cpu, dtype=torch.float64, is_shared=False),
-#         nu: Tensor(shape=torch.Size([43824, 1, 111]), device=cpu, dtype=torch.float64, is_shared=False),
-#         z: Tensor(shape=torch.Size([43824, 110]), device=cpu, dtype=torch.float64, is_shared=False),
-#         zeta: Tensor(shape=torch.Size([43824]), device=cpu, dtype=torch.float64, is_shared=False)},
-#     batch_size=torch.Size([43824]),
-#     device=cpu,
-#     is_shared=False)

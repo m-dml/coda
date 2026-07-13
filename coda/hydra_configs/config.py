@@ -54,6 +54,7 @@ def register_configs() -> None:
 
     # lightning loggers
     cs.store(name="wandb_logger_base", node=WandbLogger, group="lightning_logger")
+    cs.store(name="tensorboard_logger_base", node=TensorBoardLogger, group="lightning_logger")
 
     # lightning modules
     cs.store(name="masked_observations_da_model_base", node=MaskedObservationsDAModel, group="lightning_module")

@@ -46,7 +46,9 @@ def main(cfg: DictConfig):
             network=net,
         )
         lightning_logger = hydra.utils.instantiate(cfg.lightning_logger)
-        trainer = hydra.utils.instantiate(cfg.trainer, logger=lightning_logger)
+        trainer = hydra.utils.instantiate(
+            cfg.trainer, logger=lightning_logger, gradient_clip_val=0.5, gradient_clip_algorithm="value"
+        )
         trainer.fit(model=lightning_module, datamodule=loader)
 
     except Exception as exception:

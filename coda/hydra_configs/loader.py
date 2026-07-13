@@ -34,8 +34,13 @@ class GOTMNPZDDataLoader:
     _recursive_: bool = False
     path_output_file: str = MISSING
     observed_var_names: Any = MISSING
+    obervation_time: Any = MISSING
+    obs_scale_factor: Any = MISSING
     dynamic_input_names: Any = MISSING
-    noise_amplitude: Any = MISSING
+    train_start_date: str = MISSING
+    train_end_date: str = MISSING
+    test_start_date: str = MISSING
+    test_end_date: str = MISSING
     train_valid_split: float = 0.8
     shuffle_train: bool = True
     shuffle_valid: bool = False

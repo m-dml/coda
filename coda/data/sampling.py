@@ -95,6 +95,9 @@ class InferenceStrategy(SamplingStrategy):
         i_pos = torch.arange(i_start, i_end, self.s)
         return torch.stack([i_pos - self.a, i_pos + self.b + 1])
 
+    def inference_strategy(self) -> "InferenceStrategy":
+        return self
+
 
 @dataclass
 class StrongConstraintStrategy(SamplingStrategy):
