@@ -4,24 +4,15 @@ import hydra
 import matplotlib.pyplot as plt
 import pytorch_lightning as pl
 import torch
+from adda.data.dataset import Sample
 from adda.system.state import State
+from adda.util.manipulate import restrict_time_by_index
 from omegaconf import DictConfig
 from tensordict import TensorDict
 
 from coda.data.feature_builder import FeatureBuilder
-from coda.data.helpers import restrict_time_domain_by_index
-from coda.data.sampling import Sample
 from coda.forward_operator.base import ForwardOperator
 
-# Stage 1: set pipeline for training DA network
-# - [ ] add logging metrics during training and validation
-# - [ ] see how to change number of outputs in feature builder (for now we have 2 outputs)
-
-# Stage 2: set pipeline for learning correction for forward operator
-# MaskedObservationsDAModel - when we train data assimilation network
-# MaskedObservationsCODAModel - when we learn a parametrization for the forward operator
-
-# Stage 3: multi-stream observation case
 debug_mode = True
 
 
@@ -79,8 +70,8 @@ class MaskedObservationsDAModel(pl.LightningModule):
             static_inputs=batch.static_input,
         )
 
-        rollout_observation = restrict_time_domain_by_index(batch.observation, left_index, right_index)
-        operator = restrict_time_domain_by_index(batch.operator, left_index, right_index)
+        rollout_observation = restrict_time_by_index(batch.observation, left_index, right_index)
+        operator = restrict_time_by_index(batch.operator, left_index, right_index)
         logp = operator.log_prob(x=rollout_state, y=rollout_observation)
         self.log(f"{stage}/data_missmatch_loss", logp, batch_size=first_state.fields.shape[0])
         return -logp
@@ -139,14 +130,14 @@ class MaskedObservationsDAModel(pl.LightningModule):
         if batch.strategy.rollout_shorter_than_window:
             # crop only desired rollout time domain from full rollout
             left_index, right_index = batch.strategy.rollout_local_bound
-            local_rollout = restrict_time_domain_by_index(full_rollout, left_index, right_index)
+            local_rollout = restrict_time_by_index(full_rollout, left_index, right_index)
         else:
             local_rollout = full_rollout
 
         # data missmatch loss function term
-        rollout_observation = restrict_time_domain_by_index(batch.observation, left_index, right_index)
+        rollout_observation = restrict_time_by_index(batch.observation, left_index, right_index)
         self.log_state(rollout_observation.state, "rollout_observation", stage)
-        operator = restrict_time_domain_by_index(batch.operator, left_index, right_index)
+        operator = restrict_time_by_index(batch.operator, left_index, right_index)
         logp_data_missmatch = operator.log_prob(x=local_rollout, y=rollout_observation)
         self.log(f"{stage}/data_missmatch_loss", -logp_data_missmatch, batch_size=first_state.fields.shape[0])
         # model error distribution term
@@ -191,7 +182,7 @@ class MaskedObservationsDAModel(pl.LightningModule):
             # crop only desired rollout time domain from full rollout
             left_index, right_index = batch.strategy.rollout_local_bound
             time_axis = time_axis[left_index:right_index]
-            local_rollout_state = restrict_time_domain_by_index(full_rollout_state, left_index, right_index)
+            local_rollout_state = restrict_time_by_index(full_rollout_state, left_index, right_index)
             local_rollout_tensordict = full_rollout_tensordict[:, left_index:right_index, ...]
         else:
             local_rollout_state = full_rollout_state
@@ -201,7 +192,7 @@ class MaskedObservationsDAModel(pl.LightningModule):
         self.log_tensordict(local_rollout_tensordict, "local_rollout", stage)
 
         # data missmatch loss function term
-        rollout_observation_set = restrict_time_domain_by_index(batch.observation.state, left_index, right_index)
+        rollout_observation_set = restrict_time_by_index(batch.observation.state, left_index, right_index)
         if debug_mode:
             torch.save(rollout_observation_set, f"rollout_observation_set_{stage}_{self.global_step}.pt")
         rollout_observation_tensordict = batch.observation.state.fields[:, left_index:right_index, ...]

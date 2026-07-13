@@ -7,15 +7,13 @@ import netCDF4 as nc
 import numpy as np
 import pytorch_lightning as pl
 import torch
+from adda.data.dataset import collate_masked_samples, MaskedObservationsDataset, SamplingStrategy
 from adda.observation.data import MaskedStateObservationSet
 from adda.observation.operators import MaskedIidGaussianObsOp, random_sparse_noisy_obs
 from adda.system.state import State
+from adda.util.manipulate import split
 from tensordict import TensorDict
 from torch.utils.data import DataLoader, Dataset
-
-from coda.data.helpers import split_adda_object_over_batch
-from coda.data.sampling import SamplingStrategy
-from coda.data.sythetic import collate_samples, MaskedObservationsDataset
 
 
 class BaseDataLoader(pl.LightningDataModule):
@@ -58,7 +56,7 @@ class BaseDataLoader(pl.LightningDataModule):
             drop_last=self.drop_last_batch,
             num_workers=self.num_workers,
             pin_memory=self.pin_memory,
-            collate_fn=collate_samples,
+            collate_fn=collate_masked_samples,
         )
 
     def val_dataloader(self) -> DataLoader:
@@ -69,7 +67,7 @@ class BaseDataLoader(pl.LightningDataModule):
             drop_last=self.drop_last_batch,
             num_workers=self.num_workers,
             pin_memory=self.pin_memory,
-            collate_fn=collate_samples,
+            collate_fn=collate_masked_samples,
         )
 
     def test_dataloader(self) -> DataLoader:
@@ -81,7 +79,7 @@ class BaseDataLoader(pl.LightningDataModule):
             drop_last=self.drop_last_batch,
             num_workers=self.num_workers,
             pin_memory=self.pin_memory,
-            collate_fn=collate_samples,
+            collate_fn=collate_masked_samples,
         )
 
 
@@ -124,14 +122,12 @@ class Lorenz96DataLoader(BaseDataLoader):
             p_obs=0.5,
             time_axis=time_axis,
         )
-        for obj in (ground_truth, operators, observations):
-            obj = split_adda_object_over_batch(obj)
 
         _dataset = MaskedObservationsDataset(
             strategy=self.strategy,
-            observation=observations,
-            operators=operators,
-            ground_truth=ground_truth,
+            observations=split(observations, dim=0),
+            operators=split(operators, dim=0),
+            ground_truth=split(ground_truth, dim=0),
         )
         self.train_data, self.valid_data = torch.utils.data.random_split(
             _dataset,
@@ -255,7 +251,7 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         end_time_axis = self.time_axis[idx[-1]]
         dataset = MaskedObservationsDataset(
             strategy=self.strategy.inference_strategy() if mode == "test" else self.strategy,
-            observation=observation_set.restrict_time_domain(start_time_axis, end_time_axis),
+            observations=observation_set.restrict_time_domain(start_time_axis, end_time_axis),
             operators=operator.restrict_time_domain(start_time_axis, end_time_axis),
             ground_truth=ground_truth.restrict_time_domain(start_time_axis, end_time_axis),
             dynamic_input=dynamic_inputs.restrict_time_domain(start_time_axis, end_time_axis),

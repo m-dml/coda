@@ -21,7 +21,7 @@ trainer:
   log_every_n_steps: 1000
   val_check_interval: 0.5
   detect_anomaly: false
-  fast_dev_run: true
+  fast_dev_run: false
   deterministic: false
   devices: 1
 

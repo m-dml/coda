@@ -12,7 +12,12 @@ from mdml_tools.utils import add_hydra_models_to_config_store
 from coda.hydra_configs.feature_builder import MaskedObservationsFeatureBuilder
 from coda.hydra_configs.forward_operator import GOTMNPZDForwardOperator, L96ForwardOperator
 from coda.hydra_configs.lightning import MaskedObservationsDAModel
-from coda.hydra_configs.loader import GOTMNPZDDataLoader, Lorenz96DataLoader
+from coda.hydra_configs.loader import (
+    GOTMNPZDDataLoader,
+    Lorenz96DataLoader,
+    StrongConstraintStrategy,
+    WeakConstraintStrategy,
+)
 from coda.hydra_configs.network import (
     ConvolutionalDecoder,
     ConvolutionalDecodingBlock,
@@ -22,7 +27,6 @@ from coda.hydra_configs.network import (
     GlobalMaxPool,
     Unet,
 )
-from coda.hydra_configs.strategy import StrongConstraintStrategy, WeakConstraintStrategy
 
 
 def register_configs() -> None:

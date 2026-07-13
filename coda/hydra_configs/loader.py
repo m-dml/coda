@@ -9,6 +9,32 @@ from hydra.conf import MISSING
 
 
 @dataclass
+class StrongConstraintStrategy:
+    """Hydra config for strong constraint sampling strategy."""
+
+    _target_: str = "adda.data.dataset.StrongConstraintStrategy"
+    a: int = MISSING
+    b: int = MISSING
+    r: int = MISSING
+    s: int = MISSING
+
+
+@dataclass
+class WeakConstraintStrategy:
+    """Hydra config for weak constraint sampling strategy."""
+
+    _target_: str = "adda.data.dataset.WeakConstraintStrategy"
+    a1: int = MISSING
+    a2: int = MISSING
+    b1: int = MISSING
+    b2: int = MISSING
+    w: int = MISSING
+    r: int = MISSING
+    s: int = MISSING
+    alpha: float = 1.0
+
+
+@dataclass
 class Lorenz96DataLoader:
     """Data loader for Lorenz 96 dynamics."""
 

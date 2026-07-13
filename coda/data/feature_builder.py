@@ -4,12 +4,11 @@ from collections.abc import Sequence
 from typing import Optional
 
 import torch
+from adda.data.dataset import InferenceStrategy, Sample, StrongConstraintStrategy, WeakConstraintStrategy
 from adda.observation.data import MaskedStateObservationSet
 from adda.system.state import State
+from adda.util.manipulate import restrict_time_by_index
 from tensordict import TensorDict  # type: ignore[import-untyped]
-
-from coda.data.helpers import restrict_time_domain_by_index
-from coda.data.sampling import InferenceStrategy, Sample, StrongConstraintStrategy, WeakConstraintStrategy
 
 
 class FeatureBuilder(ABC):
@@ -82,7 +81,7 @@ class FeatureBuilder(ABC):
         Returns:
             MaskedStateObservationSet: restricted observation
         """
-        return restrict_time_domain_by_index(y, bound[0], bound[1])
+        return restrict_time_by_index(y, bound[0], bound[1])
 
 
 class MaskedObservationsFeatureBuilder(FeatureBuilder):

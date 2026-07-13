@@ -42,10 +42,10 @@ class L96Dynamics(ForwardOperator):
         Returns:
             State: system state at the next time step
         """
-        if self.x_field not in x.fields.keys():
+        if self.__x_field not in x.fields.keys():
             raise KeyError(f"L96Dynamics expects field '{self.__x_field}' in State, got keys={list(x.fields.keys())}")
 
-        x_tensor = x.fields[self.x_field]  # (B, T, X) with T=1 in rollout usage
+        x_tensor = x.fields[self.__x_field]  # (B, T, X) with T=1 in rollout usage
         if x_tensor.shape[1] != 1:
             raise ValueError("L96Dynamics.step expects singleton time dimension (B,1,X)")
 
