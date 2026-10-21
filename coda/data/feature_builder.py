@@ -1,40 +1,35 @@
 """Module contains abstract class for feature builders and implementaions for some common cases."""
+
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
-from typing import Optional
+from collections.abc import Mapping, Sequence
+from typing import Any, Optional
 
 import torch
-from adda.data.dataset import InferenceStrategy, Sample, StrongConstraintStrategy, WeakConstraintStrategy
+from adda.dataset import Series
+from adda.dataset.fixed_step import WindowSpec
 from adda.observation.data import MaskedStateObservationSet
 from adda.system.state import State
-from adda.util.manipulate import restrict_time_by_index
+from adda.util.batch import slice_time
 from tensordict import TensorDict  # type: ignore[import-untyped]
 
 
 class FeatureBuilder(ABC):
     """Abstract class for feature builders.
 
-    Inherit from this class to implement a new feature builder.
-    Feature builder is responsible for building input features from sample object.
-
-    Properties:
-        field_order (Optional[Sequence[str]]): order of fields in the feature tensor
+    Inherit from this class to implement a new feature builder. Feature builder is responsible for building input
+    features from sample object.
     """
 
-    field_order: Optional[Sequence[str]]
-
     @abstractmethod
-    def build(self, sample: Sample) -> torch.Tensor:
-        """Build input features from sample object.
-
-        Implement this method in the child class.
+    def build(self, series: Series) -> tuple[torch.Tensor, ...]:
+        """Build one feature tensor per initial condition, in anchor order.
 
         Args:
-            sample (Sample): sample object containing observation, operator, dynamic input, static input
+            series (Series): windowed series containing observation, operator, dynamic input, static input
                 and ground truth.
 
         Returns:
-            torch.Tensor: input features
+            tuple[torch.Tensor, ...]: one feature tensor per initial condition
         """
 
     @abstractmethod
@@ -50,65 +45,38 @@ class FeatureBuilder(ABC):
             State: state object containing predictions
         """
 
-    @staticmethod
-    def _flatten_spatial(v: torch.Tensor) -> torch.Tensor:
-        """Flatten spatial dimensions of the tensor.
-
-        v: (B, T, *spatial) -> (B, T, S)
-        This is a helper method for building features if spatial dimensions are greater than one.
-        Use this method to flatten spatial dimensions rather than using torch.flatten directly.
-        This improves readability of the code and reduces the risk of mistakes.
-
-        Args:
-            v (torch.Tensor): tensor to flatten
-
-        Returns:
-            torch.Tensor: flattened tensor
-        """
-        return v.flatten(start_dim=2)
-
-    def restrict_time_domain_by_bound(
-        self,
-        y: MaskedStateObservationSet,
-        bound: tuple[int, int],
-    ) -> MaskedStateObservationSet:
-        """Wrapper for restrict_time_domain_by_index method.
-
-        Args:
-            y (MaskedStateObservationSet): masked observation to restrict
-            bound (tuple[int, int]): bound to restrict (right index treated as inclusive)
-
-        Returns:
-            MaskedStateObservationSet: restricted observation
-        """
-        return restrict_time_by_index(y, bound[0], bound[1])
-
 
 class MaskedObservationsFeatureBuilder(FeatureBuilder):
     """Feature builder for masked observation sets.
 
     Args:
+        window: window config with the past and future extents of each initial condition.
         field_order (Optional[Sequence[str]]): order of fields in the feature tensor. If None, use sorted order of
             fields in the observation.
         add_relative_time (bool): if True, add relative time to the feature tensor
         add_time_x_values (bool): if True, add time relative time multiplied by values to the feature tensor
         fill_nan (float): value to fill nan in the feature tensor
         flatten_spatial (bool): if True, flatten spatial dimensions in the feature tensor
+        field_scale (Optional[Mapping[str, float]]): scale factor for each field. If None, use 1.0 for all fields.
     """
 
     def __init__(
         self,
+        window: Any,
         field_order: Optional[Sequence[str]] = None,
         add_relative_time: bool = True,
         add_time_x_values: bool = True,
         fill_nan: float = 0.0,
         flatten_spatial: bool = False,
+        field_scale: Optional[Mapping[str, float]] = None,
     ):
+        self.window = window
         self.field_order = field_order
         self.add_relative_time = add_relative_time
         self.add_time_x_values = add_time_x_values
         self.fill_nan = fill_nan
         self.flatten_spatial = flatten_spatial
+        self.field_scale = field_scale
 
     def _sorted_fields(self, y: MaskedStateObservationSet) -> tuple[str, ...]:
         """Set field order to sorted key in observation fields.
@@ -155,11 +123,13 @@ class MaskedObservationsFeatureBuilder(FeatureBuilder):
 
         for k in fields:
             v = y.state.fields[k]
+            if self.field_scale is not None:
+                v = v / self.field_scale[k]
             m = y.mask.fields[k].to(dtype=v.dtype)
 
             v = torch.nan_to_num(v, nan=self.fill_nan)
-            values.append(self._flatten_spatial(v) if self.flatten_spatial else v)
-            masks.append(self._flatten_spatial(m) if self.flatten_spatial else m)
+            values.append(v.flatten(start_dim=2) if self.flatten_spatial else v)
+            masks.append(m.flatten(start_dim=2) if self.flatten_spatial else m)
 
         # (B, C, T, S) if spatial is kept, or (B, C, T, S_flat) if flattened
         values = torch.stack(values, dim=1)
@@ -180,40 +150,72 @@ class MaskedObservationsFeatureBuilder(FeatureBuilder):
 
         return features
 
-    def build(self, sample: Sample) -> tuple[torch.Tensor, torch.Tensor]:
-        if isinstance(sample.strategy, InferenceStrategy):
-            return self._build_single_input(
-                y=self.restrict_time_domain_by_bound(y=sample.observation, bound=sample.strategy.first_ic_bound),
-                ab=sample.strategy.first_ic_ab,
-            )
-        elif isinstance(sample.strategy, StrongConstraintStrategy):
-            return self._build_single_input(
-                y=self.restrict_time_domain_by_bound(y=sample.observation, bound=sample.strategy.first_ic_bound),
-                ab=sample.strategy.first_ic_ab,
-            )
-        elif isinstance(sample.strategy, WeakConstraintStrategy):
-            first = self._build_single_input(
-                y=self.restrict_time_domain_by_bound(y=sample.observation, bound=sample.strategy.first_ic_bound),
-                ab=sample.strategy.first_ic_ab,
-            )
-            second = self._build_single_input(
-                y=self.restrict_time_domain_by_bound(y=sample.observation, bound=sample.strategy.second_ic_bound),
-                ab=sample.strategy.second_ic_ab,
-            )
-            return (first, second)
+    def _window_has(self, key: str) -> bool:
+        if isinstance(self.window, Mapping):
+            return key in self.window
+        return hasattr(self.window, key)
 
-    def pack_predictions_into_state(self, predictions: torch.Tensor) -> State:
+    def _window_value(self, key: str) -> int:
+        if isinstance(self.window, Mapping):
+            return int(self.window[key])
+        return int(getattr(self.window, key))
+
+    def extents(self, slice_name: str) -> tuple[int, int]:
+        """Past and future steps around the initial condition of one slice.
+
+        ic1 and ic2 are checked before a and b, because an inference window names its only slice ic.
+        """
+        if slice_name == "ic2":
+            return self._window_value("a2"), self._window_value("b2")
+        if slice_name == "ic1":
+            return self._window_value("a1"), self._window_value("b1")
+        if self._window_has("a") and self._window_has("b"):
+            return self._window_value("a"), self._window_value("b")
+        return self._window_value("a1"), self._window_value("b1")
+
+    @staticmethod
+    def condition_names(spec: WindowSpec) -> tuple[str, ...]:
+        if "ic1" in spec.slices:
+            names = ["ic1"]
+        elif "ic" in spec.slices:
+            names = ["ic"]
+        else:
+            raise KeyError(f"Window spec has no ic slice, found {list(spec.slices)}")
+        if "ic2" in spec.slices:
+            names.append("ic2")
+        return tuple(names)
+
+    def _features_for_slice(self, series: Series, slice_name: str) -> torch.Tensor:
+        start, end = series.spec.slices[slice_name]
+        past, future = self.extents(slice_name)
+        if end - start != past + future + 1:
+            raise ValueError(
+                f"Slice '{slice_name}' has length {end - start}, window extents require {past + future + 1}."
+            )
+        window = slice_time(series, start, end)
+        return self._build_single_input(y=window.observation, ab=(past, future))
+
+    def build(self, series: Series) -> tuple[torch.Tensor, ...]:
+        if series.spec is None:
+            raise ValueError("Feature builder requires a window spec on the series.")
+        return tuple(self._features_for_slice(series, name) for name in self.condition_names(series.spec))
+
+    def pack_predictions_into_state(self, predictions: torch.Tensor, time_axis: torch.Tensor) -> State:
         """Pack predictions of neural network into state object. It uses field order to parse tensor with predictions.
-        Batch size is inferred from tensordict shape. Time axis is set to a dummy value.
+        Batch size is inferred from tensordict shape.
 
         Args:
             predictions (torch.Tensor): predictions to pack
-
+            time_axis (torch.Tensor): time axis to set for the state
         Returns:
             State: state object containing predictions
         """
         field_names = self.field_order
-        state_dict = {name: predictions[:, i, ...].unsqueeze(1) for i, name in enumerate(field_names)}
+        state_dict = {}
+        for i, name in enumerate(field_names):
+            values = predictions[:, i, ...].unsqueeze(1)
+            if self.field_scale is not None:
+                values = values * self.field_scale[name]
+            state_dict[name] = values
         batch_size = (predictions.shape[0], 1)
-        dummy_time_axis = torch.tensor([0.0])
-        return State(TensorDict(state_dict, batch_size=batch_size), time_axis=dummy_time_axis)
+        return State(TensorDict(state_dict, batch_size=batch_size), time_axis=time_axis)

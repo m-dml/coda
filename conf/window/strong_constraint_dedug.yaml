@@ -5,4 +5,4 @@ defaults:
 a: 25
 b: 25
 r: 25
-s: 1
+shift: 1

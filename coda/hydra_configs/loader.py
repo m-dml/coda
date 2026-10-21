@@ -2,6 +2,7 @@
 
 Follow naming covention by keeping the same name for the config class as the class itself.
 """
+
 from dataclasses import dataclass
 from typing import Any
 
@@ -9,29 +10,38 @@ from hydra.conf import MISSING
 
 
 @dataclass
-class StrongConstraintStrategy:
-    """Hydra config for strong constraint sampling strategy."""
+class InferenceWindow:
+    """Hydra config for an inference window."""
 
-    _target_: str = "adda.data.dataset.StrongConstraintStrategy"
+    _target_: str = "adda.dataset.inference_window"
     a: int = MISSING
     b: int = MISSING
-    r: int = MISSING
-    s: int = MISSING
+    shift: int = MISSING
 
 
 @dataclass
-class WeakConstraintStrategy:
-    """Hydra config for weak constraint sampling strategy."""
+class StrongWindow:
+    """Hydra config for a strong-constraint window."""
 
-    _target_: str = "adda.data.dataset.WeakConstraintStrategy"
+    _target_: str = "adda.dataset.strong_window"
+    a: int = MISSING
+    b: int = MISSING
+    r: int = MISSING
+    shift: int = MISSING
+
+
+@dataclass
+class WeakWindow:
+    """Hydra config for a weak-constraint window."""
+
+    _target_: str = "adda.dataset.weak_window"
     a1: int = MISSING
     a2: int = MISSING
     b1: int = MISSING
     b2: int = MISSING
     w: int = MISSING
     r: int = MISSING
-    s: int = MISSING
-    alpha: float = 1.0
+    shift: int = MISSING
 
 
 @dataclass
@@ -60,7 +70,7 @@ class GOTMNPZDDataLoader:
     _recursive_: bool = False
     path_output_file: str = MISSING
     observed_var_names: Any = MISSING
-    obervation_time: Any = MISSING
+    observation_time: Any = MISSING
     obs_scale_factor: Any = MISSING
     dynamic_input_names: Any = MISSING
     train_start_date: str = MISSING

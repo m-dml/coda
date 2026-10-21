@@ -15,7 +15,7 @@ from coda.hydra_configs.config import register_configs
 register_configs()
 
 
-@hydra.main(config_path="conf", config_name="config.yaml", version_base="1.2")
+@hydra.main(config_path="conf", config_name="config.yaml")
 def main(cfg: DictConfig):
     if cfg.print_config:
         mdml_logging.print_config(cfg, resolve=True)
@@ -28,33 +28,29 @@ def main(cfg: DictConfig):
     pl.seed_everything(cfg.random_seed)
     np.random.seed(cfg.random_seed)
 
-    try:
-        strategy = hydra.utils.instantiate(cfg.sampling_strategy)
-        loader = hydra.utils.instantiate(cfg.loader)
-        loader.set_sampling_strategy(strategy)
-        loader.setup()
+    window = hydra.utils.instantiate(cfg.window)
+    test_window = hydra.utils.instantiate(cfg.test_window)
+    loader = hydra.utils.instantiate(cfg.loader, _partial_=True)(window=window, test_window=test_window)
+    loader.setup()
 
-        feature_builder = hydra.utils.instantiate(cfg.feature_builder)
-        net = hydra.utils.instantiate(cfg.assimilation_network)
+    field_scale = loader.tracer_std()
+    feature_builder = hydra.utils.instantiate(cfg.feature_builder, field_scale=field_scale)
+    net = hydra.utils.instantiate(cfg.assimilation_network)
 
-        forward_operator = hydra.utils.instantiate(cfg.forward_operator)
-        lightning_module = hydra.utils.instantiate(
-            cfg.lightning_module,
-            forward_operator=forward_operator,
-            optimizer=cfg.optimizer,
-            feature_builder=feature_builder,
-            network=net,
-        )
-        lightning_logger = hydra.utils.instantiate(cfg.lightning_logger)
-        trainer = hydra.utils.instantiate(
-            cfg.trainer, logger=lightning_logger, gradient_clip_val=0.5, gradient_clip_algorithm="value"
-        )
-        trainer.fit(model=lightning_module, datamodule=loader)
-
-    except Exception as exception:
-        console_logger.exception(f"Error occurred during main(): {exception}.")
-        print("Error!", exception)
-        raise exception
+    forward_operator = hydra.utils.instantiate(cfg.forward_operator)
+    lightning_module = hydra.utils.instantiate(
+        cfg.lightning_module,
+        forward_operator=forward_operator,
+        optimizer=cfg.optimizer,
+        feature_builder=feature_builder,
+        network=net,
+        field_scale=field_scale,
+    )
+    lightning_logger = hydra.utils.instantiate(cfg.lightning_logger)
+    trainer = hydra.utils.instantiate(
+        cfg.trainer, logger=lightning_logger, gradient_clip_val=0.5, gradient_clip_algorithm="value"
+    )
+    trainer.fit(model=lightning_module, datamodule=loader)
 
 
 if __name__ == "__main__":

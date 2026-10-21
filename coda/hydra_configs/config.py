@@ -12,12 +12,7 @@ from mdml_tools.utils import add_hydra_models_to_config_store
 from coda.hydra_configs.feature_builder import MaskedObservationsFeatureBuilder
 from coda.hydra_configs.forward_operator import GOTMNPZDForwardOperator, L96ForwardOperator
 from coda.hydra_configs.lightning import MaskedObservationsDAModel
-from coda.hydra_configs.loader import (
-    GOTMNPZDDataLoader,
-    Lorenz96DataLoader,
-    StrongConstraintStrategy,
-    WeakConstraintStrategy,
-)
+from coda.hydra_configs.loader import GOTMNPZDDataLoader, InferenceWindow, Lorenz96DataLoader, StrongWindow, WeakWindow
 from coda.hydra_configs.network import (
     ConvolutionalDecoder,
     ConvolutionalDecodingBlock,
@@ -42,10 +37,9 @@ def register_configs() -> None:
     # add hydra models from mdml_tools
     add_hydra_models_to_config_store(cs)
 
-    # sampling strategy
-    sampling_strategy_group = "sampling_strategy"
-    cs.store(name="strong_constraint_base", node=StrongConstraintStrategy, group=sampling_strategy_group)
-    cs.store(name="weak_constraint_base", node=WeakConstraintStrategy, group=sampling_strategy_group)
+    cs.store(name="strong_constraint_base", node=StrongWindow, group="window")
+    cs.store(name="weak_constraint_base", node=WeakWindow, group="window")
+    cs.store(name="inference_base", node=InferenceWindow, group="test_window")
 
     # data loaders
     cs.store(name="l96_loader_base", node=Lorenz96DataLoader, group="loader")
@@ -94,7 +88,8 @@ class Config:
     random_seed: int = 101
     debug: bool = False
 
-    sampling_strategy: Any = MISSING
+    window: Any = MISSING
+    test_window: Any = MISSING
     loader: Any = MISSING
     assimilation_network: Any = MISSING
     trainer: Any = MISSING

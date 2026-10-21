@@ -1,6 +1,6 @@
 # @package _global_
 defaults:
-  - override /sampling_strategy: weak_constraint_debug
+  - override /window: weak_constraint_debug
   - override /feature_builder: masked_observations_feature_builder_base
   - override /loader: l96_one_level_slow_variables
   - override /assimilation_network: unet_2d_to_1d
@@ -16,9 +16,16 @@ print_config: false
 debug: false
 random_seed: 111
 
+feature_builder:
+  window: ${window}
+
+lightning_module:
+  alpha: 1.0
+  model_error_std: 0.1
+
 trainer:
   max_epochs: 1
-  log_every_n_steps: 1000
+  log_every_n_steps: 1
   val_check_interval: 0.5
   detect_anomaly: false
   fast_dev_run: false

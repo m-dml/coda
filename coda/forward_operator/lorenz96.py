@@ -8,7 +8,7 @@ from mdml_sim.lorenz96 import L96Simulator
 from coda.forward_operator.base import ForwardOperator
 
 
-class L96Dynamics(ForwardOperator):
+class L96ForwardOperator(ForwardOperator):
     """Lorenz 96 dynamics forward operator.
 
     This class implements the Lorenz 96 dynamics forward operator.
@@ -43,11 +43,13 @@ class L96Dynamics(ForwardOperator):
             State: system state at the next time step
         """
         if self.__x_field not in x.fields.keys():
-            raise KeyError(f"L96Dynamics expects field '{self.__x_field}' in State, got keys={list(x.fields.keys())}")
+            raise KeyError(
+                f"L96ForwardOperator expects field '{self.__x_field}' in State, got keys={list(x.fields.keys())}"
+            )
 
         x_tensor = x.fields[self.__x_field]  # (B, T, X) with T=1 in rollout usage
         if x_tensor.shape[1] != 1:
-            raise ValueError("L96Dynamics.step expects singleton time dimension (B,1,X)")
+            raise ValueError("L96ForwardOperator.step expects singleton time dimension (B,1,X)")
 
         x0 = x_tensor[:, 0, :]  # (B, X)
 

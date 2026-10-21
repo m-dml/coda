@@ -1,0 +1,7 @@
+defaults:
+  - inference_base
+  - _self_
+
+a: ${window.a1}
+b: ${window.b1}
+shift: ${window.shift}

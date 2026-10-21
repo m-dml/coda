@@ -2,7 +2,8 @@ defaults:
   - base_config
   - /hydra/callbacks:
       - log_git_hash
-  - sampling_strategy: weak_constraint_base
+  - window: weak_constraint_base
+  - test_window: inference_from_weak
   - feature_builder: masked_observations_feature_builder_base
   - loader: l96_one_level_slow_variables.yaml
   - assimilation_network: unet_2d_to_1d
@@ -25,6 +26,12 @@ random_seed: 111
 
 optimizer:
   lr: 0.0001
+
+feature_builder:
+  window: ${window}
+
+lightning_module:
+  alpha: 1.0
 
 hydra:
   job:
