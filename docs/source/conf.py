@@ -7,7 +7,7 @@ import os
 import shutil
 import sys
 
-sys.path.insert(0, os.path.abspath("../../coda"))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -66,9 +66,6 @@ intersphinx_mapping = {
     "torch": ("https://pytorch.org/docs/stable/", None),
 }
 
-html_logo = "images/m-dml_logo_banner_cropped.png"
-html_favicon = "images/m-dml_logo_dark.png"
-
 # -- Custom scripts ----------------------------------------------------------
 
 
@@ -84,7 +81,7 @@ def change_content_of_main_generated_index(app, what, name, obj, options, lines)
     """Add text to the main index page."""
     if what == "module":
         if name == "coda":
-            lines.insert(0, "Api reference for coda-tools.")
+            lines.insert(0, "API reference for coda.")
             print("")
 
 

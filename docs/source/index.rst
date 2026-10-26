@@ -12,11 +12,11 @@ API Reference
     :maxdepth: 2
     :caption: API
 
-    _autosummary/adda
+    _autosummary/coda
 
 .. autosummary::
     :toctree: _autosummary
     :recursive:
     :template: custom-module.rst
 
-    adda
+    coda
