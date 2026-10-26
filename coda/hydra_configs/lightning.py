@@ -22,3 +22,5 @@ class MaskedObservationsDAModel:
     model_error_std: float = 0.1
     field_scale: Any = None
     log_parameter_error: bool = False
+    sample_initial_conditions: bool = True
+    stochastic_loss: str | None = None

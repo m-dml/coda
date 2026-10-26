@@ -1,0 +1,5 @@
+defaults:
+  - unet_2d_to_1d_gotm_npzd
+  - override head: stochastic_gotm_npzd
+
+  - _self_

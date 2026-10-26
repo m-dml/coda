@@ -58,7 +58,8 @@ def resolve_checkpoint(module: torch.nn.Module, checkpoint: DictConfig) -> str |
 
     Args:
         module (torch.nn.Module): model built for this run. Weights mode copies tensors into it.
-        checkpoint (DictConfig): ``path``, ``mode``, ``include``, and ``reset_early_stopping``.
+        checkpoint (DictConfig): ``path``, ``mode``, ``include``, ``rename``, ``allow_missing``, and
+            ``reset_early_stopping``.
 
     Returns:
         str | None: checkpoint path for ``Trainer.fit``. ``None`` starts a new optimizer and epoch.
@@ -68,24 +69,41 @@ def resolve_checkpoint(module: torch.nn.Module, checkpoint: DictConfig) -> str |
     if checkpoint.mode == "resume":
         if checkpoint.include is not None:
             raise ValueError("checkpoint.include is only used when checkpoint.mode is weights.")
+        if checkpoint.get("rename") is not None or checkpoint.get("allow_missing") is not None:
+            raise ValueError("checkpoint.rename and checkpoint.allow_missing are only used when mode is weights.")
         if checkpoint.reset_early_stopping:
             return drop_early_stopping(checkpoint.path, "resume.ckpt")
         return checkpoint.path
     if checkpoint.mode == "weights":
         if checkpoint.reset_early_stopping:
             raise ValueError("checkpoint.reset_early_stopping is only used when checkpoint.mode is resume.")
-        load_weights(module, checkpoint.path, _group_names(checkpoint.include))
+        load_weights(
+            module,
+            checkpoint.path,
+            _group_names(checkpoint.include),
+            rename=checkpoint.get("rename"),
+            allow_missing=_prefix_list(checkpoint.get("allow_missing")),
+        )
         return None
     raise ValueError(f"Unknown checkpoint mode: {checkpoint.mode}")
 
 
-def load_weights(module: torch.nn.Module, path: str, include: Sequence[str]) -> None:
+def load_weights(
+    module: torch.nn.Module,
+    path: str,
+    include: Sequence[str],
+    rename: Mapping[str, str] | None = None,
+    allow_missing: Sequence[str] = (),
+) -> None:
     """Copy the named submodules from a Lightning checkpoint onto ``module``.
 
     Args:
         module (torch.nn.Module): destination module. Tensors outside ``include`` stay as they are.
         path (str): Lightning checkpoint file.
         include (Sequence[str]): module attribute names, matched as ``"{name}."`` prefixes.
+        rename (Mapping[str, str] | None): checkpoint prefix to module prefix. ``head.convolution`` becomes
+            ``head.mean`` for both the weight and the bias.
+        allow_missing (Sequence[str]): prefixes that may be absent from the checkpoint.
     """
     source = torch.load(path, map_location="cpu", weights_only=False)["state_dict"]
     prefixes = tuple(f"{name}." for name in include)
@@ -93,8 +111,11 @@ def load_weights(module: torch.nn.Module, path: str, include: Sequence[str]) -> 
     missing_groups = [name for name in include if not any(key.startswith(f"{name}.") for key in selected)]
     if missing_groups:
         raise ValueError(f"Checkpoint has no tensors for: {', '.join(missing_groups)}.")
+    selected = _rename_keys(selected, rename)
     incompatible = module.load_state_dict(selected, strict=False)
-    leaked = [key for key in incompatible.missing_keys if key.startswith(prefixes)]
+    leaked = [
+        key for key in incompatible.missing_keys if key.startswith(prefixes) and not _matches_prefix(key, allow_missing)
+    ]
     if leaked or incompatible.unexpected_keys:
         raise ValueError(
             "Checkpoint tensors do not match the module. "
@@ -120,6 +141,41 @@ def drop_early_stopping(path: str, destination: str) -> str:
     checkpoint["callbacks"] = {key: value for key, value in callbacks.items() if not _is_early_stopping(key)}
     torch.save(checkpoint, destination)
     return destination
+
+
+def _rename_keys(selected: Mapping[str, torch.Tensor], rename: Mapping[str, str] | None) -> dict[str, torch.Tensor]:
+    if not rename:
+        return dict(selected)
+    renamed = {}
+    for key, value in selected.items():
+        new_key = key
+        for old, new in rename.items():
+            replaced = _replace_prefix(key, str(old), str(new))
+            if replaced is not None:
+                new_key = replaced
+                break
+        if new_key in renamed:
+            raise ValueError(f"Checkpoint rename maps two tensors onto {new_key}.")
+        renamed[new_key] = value
+    return renamed
+
+
+def _replace_prefix(key: str, old: str, new: str) -> str | None:
+    if key == old:
+        return new
+    if key.startswith(old + "."):
+        return new + key[len(old) :]
+    return None
+
+
+def _matches_prefix(key: str, prefixes: Sequence[str]) -> bool:
+    return any(key == prefix or key.startswith(prefix + ".") for prefix in prefixes)
+
+
+def _prefix_list(value: Any) -> list[str]:
+    if value is None:
+        return []
+    return [value] if isinstance(value, str) else [str(name) for name in value]
 
 
 def _group_names(include: Any) -> list[str]:

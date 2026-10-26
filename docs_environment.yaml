@@ -10,5 +10,6 @@ dependencies:
   - sphinx>=7.2,<8
   - sphinx-autoapi
   - pip:
-      - sphinx-typo3-theme # sphinx theme
+      - furo
+      - myst-parser>=4,<5
       - seed-intersphinx-mapping
