@@ -22,3 +22,11 @@ class MaskedObservationsFeatureBuilder:
     fill_nan: float = 0.0
     flatten_spatial: bool = False
     field_scale: Any = None
+
+
+@dataclass
+class GOTMNPZDFeatureBuilder(MaskedObservationsFeatureBuilder):
+    """Observation features plus surface irradiance and diffusivity for the NPZD column."""
+
+    _target_: str = "coda.data.feature_builder.GOTMNPZDFeatureBuilder"
+    forcing_scale: Any = None

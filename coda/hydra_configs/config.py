@@ -1,27 +1,26 @@
 """This module contains registration of all structired hydra configs.
 
-add_hydra_models_to_config_store is used to add various default hydra configs from mdml_tools package. ConfigStore is
-used to register all structired hydra configs.
+Installed PyTorch and Lightning classes are registered from their live signatures. ConfigStore is used to register all
+structired hydra configs.
 """
-from dataclasses import dataclass
+
+from dataclasses import dataclass, field
 from typing import Any
 
 from hydra.conf import ConfigStore, MISSING
-from mdml_tools.utils import add_hydra_models_to_config_store
+from omegaconf import OmegaConf
 
-from coda.hydra_configs.feature_builder import MaskedObservationsFeatureBuilder
-from coda.hydra_configs.forward_operator import GOTMNPZDForwardOperator, L96ForwardOperator
+from coda.hydra_configs.feature_builder import GOTMNPZDFeatureBuilder, MaskedObservationsFeatureBuilder
+from coda.hydra_configs.forward_operator import GOTMNPZDForwardOperator, GOTMNPZDNNForwardOperator, L96ForwardOperator
 from coda.hydra_configs.lightning import MaskedObservationsDAModel
 from coda.hydra_configs.loader import GOTMNPZDDataLoader, InferenceWindow, Lorenz96DataLoader, StrongWindow, WeakWindow
-from coda.hydra_configs.network import (
-    ConvolutionalDecoder,
-    ConvolutionalDecodingBlock,
-    ConvolutionalEncoder,
-    ConvolutionalEncodingBlock,
-    GlobalAvgPool,
-    GlobalMaxPool,
-    Unet,
-)
+from coda.hydra_configs.network import DeterministicHead, GlobalPool, ParametrizationNetwork, StochasticHead, Unet
+from coda.hydra_configs.zen_registry import register_installed_schemas
+
+
+def _if_debug(debug: bool, text: str) -> str:
+    """Return ``text`` only when ``debug`` is the boolean ``True``."""
+    return text if debug is True else ""
 
 
 def register_configs() -> None:
@@ -33,13 +32,15 @@ def register_configs() -> None:
     Import your structired config dataclass and register it here in the corresponding config group if you extend
     functionality of the package.
     """
+    if not OmegaConf.has_resolver("if_debug"):
+        OmegaConf.register_new_resolver("if_debug", _if_debug)
+
     cs = ConfigStore.instance()
-    # add hydra models from mdml_tools
-    add_hydra_models_to_config_store(cs)
+    register_installed_schemas(cs)
 
     cs.store(name="strong_constraint_base", node=StrongWindow, group="window")
     cs.store(name="weak_constraint_base", node=WeakWindow, group="window")
-    cs.store(name="inference_base", node=InferenceWindow, group="test_window")
+    cs.store(name="inference_base", node=InferenceWindow, group="inference_window")
 
     # data loaders
     cs.store(name="l96_loader_base", node=Lorenz96DataLoader, group="loader")
@@ -49,6 +50,7 @@ def register_configs() -> None:
     cs.store(
         name="masked_observations_feature_builder_base", node=MaskedObservationsFeatureBuilder, group="feature_builder"
     )
+    cs.store(name="gotm_npzd_feature_builder_base", node=GOTMNPZDFeatureBuilder, group="feature_builder")
 
     # lightning loggers
     cs.store(name="wandb_logger_base", node=WandbLogger, group="lightning_logger")
@@ -61,18 +63,33 @@ def register_configs() -> None:
     forward_operator_group = "forward_operator"
     cs.store(name="l96_forward_operator_base", node=L96ForwardOperator, group=forward_operator_group)
     cs.store(name="gotm_npzd_forward_operator_base", node=GOTMNPZDForwardOperator, group=forward_operator_group)
+    cs.store(name="gotm_npzd_nn_forward_operator_base", node=GOTMNPZDNNForwardOperator, group=forward_operator_group)
+
+    cs.store(name="parametrization_network_base", node=ParametrizationNetwork, group="parametrization_network")
 
     # assimilation network
     cs.store("unet_base", node=Unet, group="assimilation_network")
-    cs.store("conv_encoder_base", node=ConvolutionalEncoder, group="assimilation_network/encoder")
-    cs.store("conv_block_encoding_base", node=ConvolutionalEncodingBlock, group="assimilation_network/encoder/block")
-    cs.store("conv_decoder_base", node=ConvolutionalDecoder, group="assimilation_network/decoder")
-    cs.store("conv_block_decoding_base", node=ConvolutionalDecodingBlock, group="assimilation_network/decoder/block")
-    cs.store("global_max_pool_base", node=GlobalMaxPool, group="assimilation_network/global_pool")
-    cs.store("global_avg_pool_base", node=GlobalAvgPool, group="assimilation_network/global_pool")
+    cs.store("global_pool_base", node=GlobalPool, group="assimilation_network/skip_connection")
+    cs.store("deterministic_head_base", node=DeterministicHead, group="assimilation_network/head")
+    cs.store("stochastic_head_base", node=StochasticHead, group="assimilation_network/head")
 
     # register the base config class (this name has to be called in config.yaml):
     cs.store(name="base_config", node=Config)
+
+
+@dataclass
+class Checkpoint:
+    """Where to read a training checkpoint, and which parts of it to keep.
+
+    ``mode="resume"`` restores weights, the optimizer, the epoch, and callback state. ``mode="weights"`` copies the
+    named submodules and starts the optimizer and epoch over. ``include`` names Lightning-module attributes such as
+    ``network``, ``free_parameters``, and ``parametrization_network``.
+    """
+
+    path: str | None = None
+    mode: str = "resume"
+    include: Any = None
+    reset_early_stopping: bool = False
 
 
 @dataclass
@@ -87,9 +104,10 @@ class Config:
     print_config: bool = True
     random_seed: int = 101
     debug: bool = False
+    run_folder: str = ""
 
     window: Any = MISSING
-    test_window: Any = MISSING
+    inference_window: Any = MISSING
     loader: Any = MISSING
     assimilation_network: Any = MISSING
     trainer: Any = MISSING
@@ -97,7 +115,9 @@ class Config:
     feature_builder: Any = MISSING
     lightning_module: Any = MISSING
     forward_operator: Any = MISSING
+    parametrization_network: Any = None
     lightning_logger: Any = MISSING
+    checkpoint: Checkpoint = field(default_factory=Checkpoint)
 
 
 @dataclass
@@ -126,7 +146,7 @@ class TensorBoardLogger:
     _recursive_: bool = False
     save_dir: str = "."
     name: Any = None
-    version: Any = None
+    version: str = ""
     log_graph: bool = False
     prefix: str = ""
     default_hp_metric: bool = False

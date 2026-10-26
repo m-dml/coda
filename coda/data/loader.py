@@ -1,8 +1,8 @@
 """Module containing dataloaders used in this repo."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Literal, Optional, Union
+from typing import Literal
 
 import h5py
 import netCDF4 as nc
@@ -17,6 +17,8 @@ from adda.util.batch import split
 from tensordict import TensorDict
 from torch.utils.data import DataLoader, Dataset
 
+from coda.data.feature_builder import npzd_forcing_scale
+
 
 class BaseDataLoader(pl.LightningDataModule):
     train_valid_split: float = 0.8
@@ -24,7 +26,7 @@ class BaseDataLoader(pl.LightningDataModule):
     shuffle_valid: bool = False
     shuffle_test: bool = False
     batch_size: int = 1
-    batch_size_test: Union[int, Literal["single_pass", "same"]] = "same"
+    batch_size_test: int | Literal["single_pass", "same"] = "same"
     drop_last_batch: bool = False
     num_workers: int = 0
     pin_memory: bool = False
@@ -32,12 +34,15 @@ class BaseDataLoader(pl.LightningDataModule):
     valid_data: Dataset = None
     test_data: Dataset = None
 
-    def __init__(self, window: WindowSpec, test_window: Optional[WindowSpec] = None):
+    def __init__(self, window: WindowSpec, test_window: WindowSpec | None = None):
         super().__init__()
         self.window = window
         self.test_window = test_window
 
-    def tracer_std(self) -> Optional[dict[str, float]]:
+    def tracer_std(self) -> dict[str, float] | None:
+        return None
+
+    def forcing_std(self) -> dict[str, float] | None:
         return None
 
     def _get_batch_size_test(self) -> int:
@@ -50,38 +55,25 @@ class BaseDataLoader(pl.LightningDataModule):
         else:
             raise ValueError(f"Unsupported batch size test type: {self.batch_size_test}")
 
-    def train_dataloader(self) -> DataLoader:
+    def _loader(self, dataset: Dataset, shuffle: bool, batch_size: int) -> DataLoader:
         return DataLoader(
-            dataset=self.train_data,
-            shuffle=self.shuffle_train,
-            batch_size=self.batch_size,
+            dataset=dataset,
+            shuffle=shuffle,
+            batch_size=batch_size,
             drop_last=self.drop_last_batch,
             num_workers=self.num_workers,
             pin_memory=self.pin_memory,
             collate_fn=collate_series,
         )
+
+    def train_dataloader(self) -> DataLoader:
+        return self._loader(self.train_data, self.shuffle_train, self.batch_size)
 
     def val_dataloader(self) -> DataLoader:
-        return DataLoader(
-            dataset=self.valid_data,
-            shuffle=self.shuffle_valid,
-            batch_size=self.batch_size,
-            drop_last=self.drop_last_batch,
-            num_workers=self.num_workers,
-            pin_memory=self.pin_memory,
-            collate_fn=collate_series,
-        )
+        return self._loader(self.valid_data, self.shuffle_valid, self.batch_size)
 
     def test_dataloader(self) -> DataLoader:
-        return DataLoader(
-            dataset=self.test_data,
-            shuffle=self.shuffle_test,
-            batch_size=self._get_batch_size_test(),
-            drop_last=self.drop_last_batch,
-            num_workers=self.num_workers,
-            pin_memory=self.pin_memory,
-            collate_fn=collate_series,
-        )
+        return self._loader(self.test_data, self.shuffle_test, self._get_batch_size_test())
 
 
 class Lorenz96DataLoader(BaseDataLoader):
@@ -90,7 +82,7 @@ class Lorenz96DataLoader(BaseDataLoader):
         path: str,
         window: WindowSpec,
         noise_amplitude: float = 1.0,
-        observation_probability: float = 0.5,
+        observation_probability: float = 0.75,
         train_valid_split: float = 0.8,
         shuffle_train: bool = True,
         shuffle_valid: bool = False,
@@ -98,7 +90,7 @@ class Lorenz96DataLoader(BaseDataLoader):
         drop_last_batch: bool = False,
         num_workers: int = 0,
         pin_memory: bool = False,
-        test_window: Optional[WindowSpec] = None,
+        test_window: WindowSpec | None = None,
     ):
         super().__init__(window=window, test_window=test_window)
         self._path = path
@@ -138,6 +130,50 @@ class Lorenz96DataLoader(BaseDataLoader):
         )
 
 
+def pseudo_observations_at_hours(
+    truth: State,
+    date_time_axis: Sequence[datetime],
+    observed_names: Sequence[str],
+    observation_hours: Sequence[int],
+    field_scale: Mapping[str, float],
+    obs_scale_factor: Mapping[str, float],
+) -> tuple[MaskedIidGaussianObsOp, MaskedStateObservationSet]:
+    """Sample noisy tracer values at selected clock hours.
+
+    The truth state is hourly. A step is observed when its timestamp's hour is in ``observation_hours``. Unobserved
+    steps stay masked, and sampled concentrations are clamped at zero.
+
+    Args:
+        truth (State): hourly tracer state to sample from.
+        date_time_axis (Sequence[datetime]): one timestamp per time step, aligned with ``truth``.
+        observed_names (Sequence[str]): tracer names to observe.
+        observation_hours (Sequence[int]): clock hours to keep, such as 0, 6, 12, and 18.
+        field_scale (Mapping[str, float]): per-tracer scale from the training simulation.
+        obs_scale_factor (Mapping[str, float]): multiplies ``field_scale`` to set the observation noise.
+
+    Returns:
+        tuple[MaskedIidGaussianObsOp, MaskedStateObservationSet]: operator and the sampled observations.
+    """
+    hours = torch.tensor([t.hour for t in np.asarray(date_time_axis).ravel()])
+    idx = torch.nonzero(torch.isin(hours, torch.tensor(observation_hours))).squeeze(-1)
+
+    mask = torch.full_like(truth.fields, False, dtype=torch.bool)
+    for key in observed_names:
+        mask[key][:, idx, ...] = True
+    mask = State(mask, time_axis=truth.time_axis)
+
+    sigma = torch.full_like(truth.fields, 0, dtype=torch.float32)
+    for key in observed_names:
+        sigma[key][:, idx, ...] = field_scale[key] * obs_scale_factor[key]
+    sigma = State(sigma, time_axis=truth.time_axis)
+
+    operator = MaskedIidGaussianObsOp(mask=mask, sigma=sigma)
+    observations = operator.sample(truth)
+    for key in observed_names:
+        torch.clamp_min_(observations.state.fields[key], 0.0)
+    return operator, observations
+
+
 class GOTMNPZDDataLoader(BaseDataLoader):
     _time_key: str = "time"
     time_axis: torch.Tensor = None
@@ -152,16 +188,16 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         test_end_date: str,
         window: WindowSpec,
         test_window: WindowSpec,
-        observed_var_names: Optional[Sequence[str]] = None,
-        observation_time: Optional[Sequence[int]] = None,
-        obs_scale_factor: Union[float, dict[str, float]] = 0.001,
-        dynamic_input_names: Optional[Sequence[str]] = None,
+        observed_var_names: Sequence[str] | None = None,
+        observation_time: Sequence[int] | None = None,
+        obs_scale_factor: float | dict[str, float] = 0.001,
+        dynamic_input_names: Sequence[str] | None = None,
         train_valid_split: float = 0.8,
         shuffle_train: bool = True,
         shuffle_valid: bool = False,
         shuffle_test: bool = False,
         batch_size: int = 1,
-        batch_size_test: Union[int, Literal["single_pass", "same"]] = "same",
+        batch_size_test: int | Literal["single_pass", "same"] = "same",
         drop_last_batch: bool = False,
         num_workers: int = 0,
         pin_memory: bool = False,
@@ -172,6 +208,7 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         self.observation_time = tuple(observation_time or (0, 6, 12, 18))
         self.dynamic_input_names = tuple(dynamic_input_names or ("I_0", "h", "nuh", "z", "zeta"))
         self.field_scale = None
+        self._forcing_scale = None
         self.train_valid_split = train_valid_split
         self.shuffle_train = shuffle_train
         self.shuffle_valid = shuffle_valid
@@ -200,8 +237,11 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         variables = State(variables, time_axis=time_axis)
         return variables
 
-    def tracer_std(self) -> Optional[dict[str, float]]:
+    def tracer_std(self) -> dict[str, float] | None:
         return self.field_scale
+
+    def forcing_std(self) -> dict[str, float] | None:
+        return self._forcing_scale
 
     def load_original_simulation_data(self):
         ds = nc.Dataset(self._path_output_file)
@@ -216,28 +256,6 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         dynamic_inputs = self._load_variables_by_names(ds, self.dynamic_input_names, self.time_axis)
         observed_vars = self._load_variables_by_names(ds, self.observed_var_names, self.time_axis)
         return dynamic_inputs, observed_vars
-
-    def _daily_pseudo_observations(
-        self, observed_vars: State
-    ) -> tuple[MaskedIidGaussianObsOp, MaskedStateObservationSet]:
-        hours = torch.tensor([t.hour for t in np.asarray(self.date_time_axis).ravel()])
-        idx = torch.nonzero(torch.isin(hours, torch.tensor(self.observation_time))).squeeze(-1)
-
-        _mask = torch.full_like(observed_vars.fields, False, dtype=torch.bool)
-        for key in self.observed_var_names:
-            _mask[key][:, idx, ...] = True
-        _mask = State(_mask, time_axis=observed_vars.time_axis)
-
-        _sigma = torch.full_like(observed_vars.fields, 0, dtype=torch.float32)
-        for key in self.observed_var_names:
-            _sigma[key][:, idx, ...] = self.field_scale[key] * self.obs_scale_factor[key]
-        _sigma = State(_sigma, time_axis=observed_vars.time_axis)
-
-        operator = MaskedIidGaussianObsOp(mask=_mask, sigma=_sigma)
-        observation_set = operator.sample(observed_vars)
-        for key in self.observed_var_names:
-            torch.clamp_min_(observation_set.state.fields[key], 0.0)
-        return operator, observation_set
 
     def _series_for_date_range(
         self,
@@ -285,8 +303,17 @@ class GOTMNPZDDataLoader(BaseDataLoader):
             raise RuntimeError("Test window is not set.")
         dynamic_inputs, ground_truth = self.load_original_simulation_data()
         std = ground_truth.fields.std().to(dtype=torch.float32)
-        self.field_scale = {key: float(std[key].detach().reshape(-1)[0]) for key in self.observed_var_names}
-        operator, observation_set = self._daily_pseudo_observations(ground_truth)
+        field_scale = {key: float(std[key].detach().reshape(-1)[0]) for key in self.observed_var_names}
+        self.field_scale = field_scale
+        self._forcing_scale = npzd_forcing_scale(dynamic_inputs)
+        operator, observation_set = pseudo_observations_at_hours(
+            ground_truth,
+            self.date_time_axis,
+            self.observed_var_names,
+            self.observation_time,
+            field_scale,
+            self.obs_scale_factor,
+        )
 
         dataset = self._dataset_for_date_range(
             dynamic_inputs,

@@ -2,7 +2,7 @@ defaults:
   - gotm_npzd_base
   - _self_
 
-path_output_file: "/home/vadim/Dev/refactored-coda/_data/gotm_npzd/base_simulation_10y/nns_annual.nc"
+path_output_file: "/gpfs/work/zinchenk/experiments/nns-npzd-10y-base/data/nns_annual.nc"
 train_start_date: "2000-01-02 00:00:00"
 train_end_date: "2001-12-31 23:00:00"
 test_start_date: "2009-01-01 00:00:00"
@@ -14,7 +14,7 @@ dynamic_input_names: ["I_0", "h", "nuh", "z", "zeta"]
 train_valid_split: 0.8
 shuffle_train: False
 shuffle_valid: False
-batch_size: 8
+batch_size: 16
 drop_last_batch: False
 num_workers: 1
 pin_memory: False
