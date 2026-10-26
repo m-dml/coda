@@ -1,0 +1,5 @@
+defaults:
+  - unet_2d_to_1d_l96
+  - override head: stochastic_l96
+
+  - _self_

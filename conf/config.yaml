@@ -13,6 +13,7 @@ defaults:
   - forward_operator: l96_forward_operator_base
   - parametrization_network: null
   - lightning_logger: tensorboard_logger_base
+  - checkpoint: checkpoint_base
 
   - override hydra/launcher: local
   - override hydra/hydra_logging: colorlog

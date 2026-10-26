@@ -1,5 +1,6 @@
 
-.. include:: ../../README.rst
+.. include:: ../../README.md
+   :parser: myst_parser.sphinx_
 
 
 --------------------------------------------
@@ -9,9 +10,9 @@ API Reference
 
 .. toctree::
     :maxdepth: 2
-    :hidden:
+    :caption: API
 
-    self
+    _autosummary/adda
 
 .. autosummary::
     :toctree: _autosummary

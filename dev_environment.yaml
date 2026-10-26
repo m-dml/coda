@@ -34,7 +34,8 @@ dependencies:
   - scikit-learn
   - pip:
       - torch-tb-profiler
-      - sphinx-typo3-theme # sphinx theme
+      - furo
+      - myst-parser>=4,<5
       - seed-intersphinx-mapping
       - tensordict
       - nbformat

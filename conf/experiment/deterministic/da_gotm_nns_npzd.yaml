@@ -53,12 +53,6 @@ forward_operator:
   repair_state: true
   learn_parameters: false
 
-checkpoint:
-  path: null
-  mode: resume
-  include: null
-  reset_early_stopping: false
-
 trainer:
   precision: 64-true
   max_epochs: 1

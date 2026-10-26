@@ -4,7 +4,7 @@ Installed PyTorch and Lightning classes are registered from their live signature
 structired hydra configs.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from hydra.conf import ConfigStore, MISSING
@@ -48,29 +48,64 @@ def register_configs() -> None:
 
     # feature builders
     cs.store(
-        name="masked_observations_feature_builder_base", node=MaskedObservationsFeatureBuilder, group="feature_builder"
+        name="masked_observations_feature_builder_base",
+        node=MaskedObservationsFeatureBuilder,
+        group="feature_builder",
     )
-    cs.store(name="gotm_npzd_feature_builder_base", node=GOTMNPZDFeatureBuilder, group="feature_builder")
+    cs.store(
+        name="gotm_npzd_feature_builder_base",
+        node=GOTMNPZDFeatureBuilder,
+        group="feature_builder",
+    )
 
     # lightning loggers
     cs.store(name="wandb_logger_base", node=WandbLogger, group="lightning_logger")
     cs.store(name="tensorboard_logger_base", node=TensorBoardLogger, group="lightning_logger")
 
     # lightning modules
-    cs.store(name="masked_observations_da_model_base", node=MaskedObservationsDAModel, group="lightning_module")
+    cs.store(
+        name="masked_observations_da_model_base",
+        node=MaskedObservationsDAModel,
+        group="lightning_module",
+    )
 
     # forward operators
     forward_operator_group = "forward_operator"
-    cs.store(name="l96_forward_operator_base", node=L96ForwardOperator, group=forward_operator_group)
-    cs.store(name="gotm_npzd_forward_operator_base", node=GOTMNPZDForwardOperator, group=forward_operator_group)
-    cs.store(name="gotm_npzd_nn_forward_operator_base", node=GOTMNPZDNNForwardOperator, group=forward_operator_group)
+    cs.store(
+        name="l96_forward_operator_base",
+        node=L96ForwardOperator,
+        group=forward_operator_group,
+    )
+    cs.store(
+        name="gotm_npzd_forward_operator_base",
+        node=GOTMNPZDForwardOperator,
+        group=forward_operator_group,
+    )
+    cs.store(
+        name="gotm_npzd_nn_forward_operator_base",
+        node=GOTMNPZDNNForwardOperator,
+        group=forward_operator_group,
+    )
 
-    cs.store(name="parametrization_network_base", node=ParametrizationNetwork, group="parametrization_network")
+    cs.store(
+        name="parametrization_network_base",
+        node=ParametrizationNetwork,
+        group="parametrization_network",
+    )
+    cs.store(name="checkpoint_base", node=Checkpoint, group="checkpoint")
 
     # assimilation network
     cs.store("unet_base", node=Unet, group="assimilation_network")
-    cs.store("global_pool_base", node=GlobalPool, group="assimilation_network/skip_connection")
-    cs.store("deterministic_head_base", node=DeterministicHead, group="assimilation_network/head")
+    cs.store(
+        "global_pool_base",
+        node=GlobalPool,
+        group="assimilation_network/skip_connection",
+    )
+    cs.store(
+        "deterministic_head_base",
+        node=DeterministicHead,
+        group="assimilation_network/head",
+    )
     cs.store("stochastic_head_base", node=StochasticHead, group="assimilation_network/head")
 
     # register the base config class (this name has to be called in config.yaml):
@@ -83,13 +118,16 @@ class Checkpoint:
 
     ``mode="resume"`` restores weights, the optimizer, the epoch, and callback state. ``mode="weights"`` copies the
     named submodules and starts the optimizer and epoch over. ``include`` names Lightning-module attributes such as
-    ``network``, ``free_parameters``, and ``parametrization_network``.
+    ``network``, ``free_parameters``, and ``parametrization_network``. ``rename`` maps a checkpoint prefix onto a module
+    prefix. ``allow_missing`` lists prefixes that may be absent from the checkpoint, such as a new head.
     """
 
     path: str | None = None
     mode: str = "resume"
     include: Any = None
     reset_early_stopping: bool = False
+    rename: Any = None
+    allow_missing: Any = None
 
 
 @dataclass
@@ -117,7 +155,7 @@ class Config:
     forward_operator: Any = MISSING
     parametrization_network: Any = None
     lightning_logger: Any = MISSING
-    checkpoint: Checkpoint = field(default_factory=Checkpoint)
+    checkpoint: Any = MISSING
 
 
 @dataclass
