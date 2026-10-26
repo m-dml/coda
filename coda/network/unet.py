@@ -1,271 +1,176 @@
-"""This module contains implementation of UNet network that supports assimetric encoder and decoder.
-
-We use factory pattern to instantiate different part of the network. Implementation is made to be best used with
-hydra structured configs. Howrvery you can use it outside of hydra.
-
-Example how to instantiate UNet without hydra configs:
-```python
-    import torch
-    from functools import partial
-    from coda.network.unet import ConvolutionalEncodingBlock, ConvolutionalDecodingBlock, GlobalMaxPool, Unet
-
-    # define factories for convolutions, pooling, upscale and output convolution layers
-    conv_2d_factory = partial(torch.nn.Conv2d, kernel_size=3, stride=1, padding=1, padding_mode="circular")
-    conv_1d_factory = partial(torch.nn.Conv1d, kernel_size=3, stride=1, padding=1, padding_mode="circular")
-    pooling_factory = partial(torch.nn.MaxPool2d, kernel_size=2, stride=2, padding=0)
-    conv_transpose_factory = partial(torch.nn.ConvTranspose1d, kernel_size=2, stride=2, padding=0)
-    conv_output_factory = partial(
-        torch.nn.Conv1d,
-        kernel_size=3,
-        stride=1,
-        padding=1,
-        padding_mode="circular",
-        in_channels=32,
-        out_channels=1,
-    )
-    global_pool_factory = partial(GlobalMaxPool, dim=-2)
-    # define factories for encoder and decoder blocks by providing your factories
-    encoder_block_factory = partial(
-        ConvolutionalEncodingBlock,
-        convolution=conv_2d_factory,
-        activation=torch.nn.ReLU,
-        pooling=pooling_factory,
-    )
-    decoder_block_factory = partial(
-        ConvolutionalDecodingBlock,
-        convolution=conv_1d_factory,
-        activation=torch.nn.ReLU,
-        upscale=conv_transpose_factory,
-    )
-    # define factories for encoder and decoder builders
-    encoder_factory = partial(
-        encoder_builder,
-        levels=[
-            [4, 32, 32],
-            [32, 64, 64],
-            [64, 128, 128],
-        ],
-        block=encoder_block_factory,
-    )
-    decoder_factory = partial(
-        decoder_builder,
-        levels=[
-            [128, 128, 64],
-            [128, 64, 32],
-            [64, 32, 32],
-        ],
-        block=decoder_block_factory,
-    )
-    # instantiate UNet
-    net = Unet(
-        encoder=encoder_factory,
-        decoder=decoder_factory,
-        output_convolution=conv_output_factory,
-        global_pool=global_pool_factory,
-    )
-```
-"""
-import inspect
-from functools import partial
-from typing import Callable, Optional, Union
+from collections.abc import Callable
 
 import torch
 import torch.nn as nn
-from omegaconf import DictConfig
-
-from coda.network.base import get_factory, safe_call_factory
-from coda.network.fully_convolutional import FullyConvolutionalNetwork
 
 
-class ConvolutionalEncodingBlock(FullyConvolutionalNetwork):
-    """Convolutional encoding block of UNet Block is a fully convolutional network with pooling layer if provided.
-
-    Args:
-        pooling (Optional[Union[Callable, DictConfig]]): pooling factory, if None, no pooling is used
-        *args: positional arguments for FullyConvolutionalNetwork
-        **kwargs: keyword arguments for FullyConvolutionalNetwork
-    """
-
-    def __init__(self, pooling: Optional[Union[Callable, DictConfig]] = None, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.pooling_cfg = pooling
-        if self.pooling_cfg:
-            factory = get_factory(self.pooling_cfg)
-            self.pooling = safe_call_factory(factory)
-        self.x_buffer = None
+class ConvStack(nn.Module):
+    def __init__(
+        self,
+        channels: list[int],
+        conv: Callable,
+        norm: Callable | None,
+        activation: Callable,
+        dropout: Callable | None = None,
+    ):
+        super().__init__()
+        layers = [conv(in_channels=channels[0], out_channels=channels[1])]
+        for cin, cout in zip(channels[1:-1], channels[2:]):
+            if norm is not None:
+                layers.append(norm(num_features=cin))
+            layers.append(activation())
+            if dropout is not None:
+                layers.append(dropout())
+            layers.append(conv(in_channels=cin, out_channels=cout))
+        self.layers = nn.Sequential(*layers)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = super().forward(x)
-        self.x_buffer = x
-        if self.pooling_cfg:
-            x = self.pooling(x)
-        return x
+        return self.layers(x)
 
 
-class ConvolutionalDecodingBlock(FullyConvolutionalNetwork):
-    """Convolutional decoding block of UNet Block is a fully convolutional network with upscale layer if provided.
-
-    Args:
-        upscale (Optional[Union[Callable, DictConfig]]): upscale factory, if None, no upscale is used
-        *args: positional arguments for FullyConvolutionalNetwork
-        **kwargs: keyword arguments for FullyConvolutionalNetwork
-    """
-
-    def __init__(self, upscale: Optional[Union[Callable, DictConfig]] = None, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.upscale_cfg = upscale
-        if self.upscale_cfg and isinstance(self.upscale_cfg, DictConfig):
-            # crutches to override in_channels and out_channels if they exist in config
-            if hasattr(self.upscale_cfg, "in_channels"):
-                self.upscale_cfg.in_channels = int(self.layers[0] / 2)
-            if hasattr(self.upscale_cfg, "out_channels"):
-                self.upscale_cfg.out_channels = int(self.layers[0] / 2)
-        if self.upscale_cfg and isinstance(self.upscale_cfg, Callable):
-            # same crutches but overriding in partial function
-            signature = inspect.signature(self.upscale_cfg)
-            if "in_channels" in signature.parameters:
-                self.upscale_cfg = partial(self.upscale_cfg, in_channels=self.layers[0] / 2)
-            if "out_channels" in signature.parameters:
-                self.upscale_cfg = partial(self.upscale_cfg, out_channels=self.layers[0] / 2)
-        if self.upscale_cfg:
-            factory = get_factory(self.upscale_cfg)
-            self.upscale = safe_call_factory(factory)
-
-    def forward(self, x: torch.Tensor, x_buffer: torch.Tensor = None) -> torch.Tensor:
-        if self.upscale_cfg:
-            target_len = x_buffer.shape[-1]
-            output_size = (x.shape[0], self.upscale.out_channels, target_len)
-            x = self.upscale.forward(x, output_size=output_size)
-            x = torch.concat((x, x_buffer), dim=1)
-        x = super().forward(x)
-        return x
-
-
-class GlobalMaxPool(nn.Module):
-    """Global max pooling layer.
-
-    Global max pooling used to reduce temporal dimension of the input tensor.
-
-    Args:
-        dim (list[int]): dimensions to pool over
-    """
-
-    def __init__(self, dim: list[int]):
+class EncoderConvBlock(nn.Module):
+    def __init__(
+        self,
+        channels: list[int],
+        conv: Callable,
+        norm: Callable | None,
+        activation: Callable,
+        dropout: Callable | None,
+        pooling: Callable | None,
+    ):
         super().__init__()
+        self.body = ConvStack(channels, conv, norm, activation, dropout)
+        self.pooling = None if pooling is None else pooling()
+        if self.pooling is not None and not isinstance(self.pooling.kernel_size, int):
+            self.pooling.kernel_size = tuple(self.pooling.kernel_size)
+            self.pooling.stride = tuple(self.pooling.stride)
+        self.skip = None
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.body(x)
+        self.skip = x
+        return self.pooling(x) if self.pooling is not None else x
+
+
+class DecoderConvBlock(nn.Module):
+    def __init__(
+        self,
+        channels: list[int],
+        conv: Callable,
+        norm: Callable | None,
+        activation: Callable,
+        dropout: Callable | None,
+        upscale: Callable | None,
+    ):
+        super().__init__()
+        if upscale is None:
+            self.upscale = None
+        else:
+            width = channels[0] // 2
+            self.upscale = upscale(in_channels=width, out_channels=width)
+        self.body = ConvStack(channels, conv, norm, activation, dropout)
+
+    def forward(self, x: torch.Tensor, skip: torch.Tensor | None = None) -> torch.Tensor:
+        if self.upscale is not None:
+            output_size = (x.shape[0], self.upscale.out_channels, *skip.shape[2:])
+            x = self.upscale(x, output_size=output_size)
+            x = torch.cat((x, skip), dim=1)
+        return self.body(x)
+
+
+class DeterministicHead(nn.Module):
+    def __init__(self, convolution: nn.Module):
+        super().__init__()
+        self.convolution = convolution
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.convolution(x)
+
+
+class StochasticHead(nn.Module):
+    def __init__(self, mean: nn.Module, log_std: nn.Module):
+        super().__init__()
+        self.mean = mean
+        self.log_std = log_std
+
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return self.mean(x), self.log_std(x).clamp(-10, 10)
+
+
+class GlobalPool(nn.Module):
+    """Drop one axis by a max, a mean, or the center index."""
+
+    def __init__(self, reduction: str = "max", dim: int = -2):
+        super().__init__()
+        if reduction not in {"max", "mean", "center"}:
+            raise ValueError(f"reduction must be 'max', 'mean', or 'center', got {reduction!r}.")
+        self.reduction = reduction
         self.dim = dim
 
-    def forward(self, x):
-        return torch.amax(x, dim=self.dim)
-
-
-class GlobalAvgPool(nn.Module):
-    """Global avg pooling layer.
-
-    Global avg pooling used to reduce temporal dimension of the input tensor.
-
-    Args:
-        dim (list[int]): dimensions to pool over
-    """
-
-    def __init__(self, dim: list[int]):
-        super().__init__()
-        self.dim = dim
-
-    def forward(self, x):
-        return torch.mean(x, dim=self.dim)
-
-
-def encoder_builder(
-    levels: list[list[int]],
-    block: Union[Callable, DictConfig],
-):
-    """Encoder builder.
-
-    This function creates a list of encoder blocks by instantiating each block with the provided factory.
-    Last block does not have pooling layer.
-
-    Args:
-        levels (list[list[int]]): list of levels, each level is a list of layers
-        block (Union[Callable, DictConfig]): block factory
-    """
-    block_factory = get_factory(block)
-    blocks = nn.ModuleList()
-    n_levels = len(levels)
-    for level, level_layers in enumerate(levels):
-        if level == n_levels - 1:
-            block = block_factory(layers=level_layers, pooling=None)
-        else:
-            block = block_factory(layers=level_layers)
-        blocks.append(block)
-    return blocks
-
-
-def decoder_builder(
-    levels: list[list[int]],
-    block: Union[Callable, DictConfig],
-):
-    """Decoder builder.
-
-    This function creates a list of decoder blocks by instantiating each block with the provided factory.
-    First block does not have upscale layer.
-
-    Args:
-        levels (list[list[int]]): list of levels, each level is a list of layers
-        block (Union[Callable, DictConfig]): block factory
-    """
-    block_factory = get_factory(block)
-    blocks = nn.ModuleList()
-    for level, level_layers in enumerate(levels):
-        if level == 0:
-            block = block_factory(layers=level_layers, upscale=None)
-        else:
-            block = block_factory(layers=level_layers)
-        blocks.append(block)
-    return blocks
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.reduction == "max":
+            return torch.amax(x, dim=self.dim)
+        if self.reduction == "mean":
+            return torch.mean(x, dim=self.dim)
+        return x.select(self.dim, x.shape[self.dim] // 2)
 
 
 class Unet(nn.Module):
-    """UNet network.
-
-    Args:
-        encoder (Union[Callable, DictConfig]): encoder builder function
-        decoder (Union[Callable, DictConfig]): decoder builder function
-        output_convolution (Union[Callable, DictConfig]): output convolution factory
-        global_pool (Optional[Union[Callable, DictConfig]]): global pooling factory, if None, no global pooling is used
-    """
-
     def __init__(
         self,
-        encoder: Union[Callable, DictConfig],  # encoder builder function
-        decoder: Union[Callable, DictConfig],  # decoder builder function
-        output_convolution: Union[Callable, DictConfig],
-        global_pool: Optional[Union[Callable, DictConfig]] = None,
+        encoder_channels: list[list[int]],
+        decoder_channels: list[list[int]],
+        conv_encoder: Callable,
+        norm_encoder: Callable | None,
+        activation_encoder: Callable,
+        dropout_encoder: Callable | None,
+        pooling: Callable | None,
+        conv_decoder: Callable,
+        norm_decoder: Callable | None,
+        activation_decoder: Callable,
+        dropout_decoder: Callable | None,
+        upscale: Callable | None,
+        head: nn.Module,
+        skip_connection: nn.Module | None = None,
     ):
         super().__init__()
-        self.encoder = safe_call_factory(encoder)
-        self.decoder = safe_call_factory(decoder)
+        if len(encoder_channels) != len(decoder_channels):
+            raise ValueError("Encoder and decoder must have the same number of levels.")
+        last = len(encoder_channels) - 1
+        self.encoder = nn.ModuleList(
+            EncoderConvBlock(
+                channels,
+                conv_encoder,
+                norm_encoder,
+                activation_encoder,
+                dropout_encoder,
+                None if i == last else pooling,
+            )
+            for i, channels in enumerate(encoder_channels)
+        )
+        self.decoder = nn.ModuleList(
+            DecoderConvBlock(
+                channels,
+                conv_decoder,
+                norm_decoder,
+                activation_decoder,
+                dropout_decoder,
+                None if i == 0 else upscale,
+            )
+            for i, channels in enumerate(decoder_channels)
+        )
+        self.head = head
+        self.skip_connection = skip_connection
 
-        self.encoder_len = len(self.encoder)
-        self.decoder_len = len(self.decoder)
-        if self.encoder_len != self.decoder_len:
-            raise ValueError(f"Decoder and Encoder length do not match: {self.encoder_len} != {self.decoder_len}")
+    def _skip(self, x: torch.Tensor) -> torch.Tensor:
+        return x if self.skip_connection is None else self.skip_connection(x)
 
-        self.output_convolution = safe_call_factory(output_convolution)
-        if global_pool:
-            self.global_pool = safe_call_factory(global_pool)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor):
         for block in self.encoder:
-            x = block.forward(x)
-        if hasattr(self, "global_pool"):
-            x = self.global_pool(x)
-        x = self.decoder[0].forward(x)
-        for i in range(1, self.decoder_len):
-            j = self.decoder_len - 1 - i
-            x_buffer = self.encoder[j].x_buffer
-            if hasattr(self, "global_pool"):
-                x_buffer = self.global_pool(x_buffer)
-            x = self.decoder[i].forward(x, x_buffer)
-
-        x = self.output_convolution.forward(x)
-        return x
+            x = block(x)
+        x = self._skip(x)
+        x = self.decoder[0](x)
+        for i, block in enumerate(self.decoder[1:], start=1):
+            skip = self._skip(self.encoder[len(self.decoder) - 1 - i].skip)
+            x = block(x, skip)
+        return self.head(x)

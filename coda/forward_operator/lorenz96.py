@@ -1,11 +1,51 @@
 """This module contains implementation of Lorenz 96 dynamics forward operator."""
-from typing import Optional, Union
 
 import torch
 from adda.system.state import State
-from mdml_sim.lorenz96 import L96Simulator
+from mdml_sim.lorenz96 import l96_tendencies_x, L96Simulator, L96SimulatorOneLevel
 
-from coda.forward_operator.base import ForwardOperator
+from coda.forward_operator.base import channel_widths, ForwardOperator, FreeParameters
+
+
+class L96FreeParameters(FreeParameters):
+    """Trainable Lorenz 96 forcing, drawn within a factor of two of the configured value."""
+
+    def __init__(self, simulator, initial: float):
+        super().__init__()
+        self._simulator = simulator
+        reference = torch.tensor(float(initial))
+        self.register_buffer("reference_forcing", reference)
+        self.forcing = torch.nn.Parameter(self.log_uniform(reference, decades=0.3))
+
+    def current(self) -> dict[str, torch.Tensor]:
+        return {"forcing": self.forcing}
+
+    def apply(self) -> None:
+        self._simulator.forcing = self.forcing
+
+
+class L96ParametrizedSimulator(L96SimulatorOneLevel):
+    """One-level Lorenz 96 with a learned tendency correction.
+
+    The correction is a map of the local slow state. ``integrate`` evaluates this right-hand side at every solver stage.
+    """
+
+    def __init__(self, forcing, parametrization: torch.nn.Module, method: str = "rk4"):
+        super().__init__(forcing=forcing, method=method)
+        self.parametrization = parametrization
+
+    def forward(self, time, state: torch.Tensor) -> torch.Tensor:
+        del time
+        tendency = l96_tendencies_x(state, self.forcing)
+        correction = self.parametrization(state.unsqueeze(1)).squeeze(1)
+        return tendency + correction
+
+
+def _zero_last_layer(network: torch.nn.Module) -> None:
+    last = network.model[-1]
+    torch.nn.init.zeros_(last.weight)
+    if last.bias is not None:
+        torch.nn.init.zeros_(last.bias)
 
 
 class L96ForwardOperator(ForwardOperator):
@@ -16,32 +56,54 @@ class L96ForwardOperator(ForwardOperator):
 
     Args:
         forcing (float): forcing parameter for the Lorenz 96 dynamics
+        learn_parameters (bool): when True, expose the forcing as free_parameters
+        parametrization_network (torch.nn.Module | None): pointwise map from x to a tendency correction. When set, the
+            one-level tendency is integrated as tendencies(x) + parametrization_network(x).
     """
 
     __x_field: str = "x"
 
-    def __init__(self, forcing: float = 8.0):
+    def __init__(
+        self,
+        forcing: float = 8.0,
+        learn_parameters: bool = False,
+        parametrization_network: torch.nn.Module | None = None,
+    ):
         self.forcing = forcing
-        self._sim = L96Simulator(forcing=self.forcing)
+        self.parametrization_network = parametrization_network
+        if parametrization_network is None:
+            self._sim = L96Simulator(forcing=self.forcing)
+        else:
+            in_channels, out_channels = channel_widths(parametrization_network)
+            if in_channels != 1 or out_channels != 1:
+                raise ValueError(
+                    "Lorenz 96 parametrization maps one x channel to one tendency channel, "
+                    f"got layers {[in_channels, out_channels]}."
+                )
+            _zero_last_layer(parametrization_network)
+            self._sim = L96ParametrizedSimulator(self.forcing, parametrization_network)
+        self.free_parameters = L96FreeParameters(self._sim, forcing) if learn_parameters else None
 
     def step(
         self,
         x: State,
-        dt: Union[torch.Tensor, float],
-        dynamic_inputs: Optional[State] = None,
-        static_inputs: Optional[State] = None,
+        dt: torch.Tensor | float,
+        dynamic_inputs: State | None = None,
+        static_inputs: State | None = None,
     ) -> State:
         """Compute the next state from the current state.
 
         Args:
             x (State): current system state
-            dt (Union[torch.Tensor, float]): time step
-            dynamic_inputs (Optional[State]): dynamic inputs. Used to pass forcing data nessessary for the step method
-            static_inputs (Optional[State]): static inputs. Used to pass static data nessessary for the step method
+            dt (torch.Tensor | float): time step
+            dynamic_inputs (State | None): dynamic inputs. Used to pass forcing data nessessary for the step method
+            static_inputs (State | None): static inputs. Used to pass static data nessessary for the step method
 
         Returns:
             State: system state at the next time step
         """
+        if self.free_parameters is not None:
+            self.free_parameters.apply()
         if self.__x_field not in x.fields.keys():
             raise KeyError(
                 f"L96ForwardOperator expects field '{self.__x_field}' in State, got keys={list(x.fields.keys())}"

@@ -1,0 +1,13 @@
+defaults:
+  - deterministic_head_base
+  - /convolution@convolution: conv1d_base
+
+  - _self_
+
+convolution:
+  in_channels: 32
+  out_channels: 4
+  kernel_size: 3
+  stride: 1
+  padding: 1
+  padding_mode: "zeros"

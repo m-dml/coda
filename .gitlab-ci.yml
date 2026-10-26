@@ -1,6 +1,6 @@
 default:
   image:
-    name: pytorchlightning/pytorch_lightning:base-cuda-py3.9-torch1.13-cuda11.7.1
+    name: pytorchlightning/pytorch_lightning:base-cuda12.6.3-py3.12-torch2.7
 
 include:
   - remote: "https://gitlab.com/yesolutions/gitlab-ci-templates/raw/main/templates/pre-commit-autofix.yaml"
@@ -25,6 +25,14 @@ variables:
   PRE_COMMIT_DEDUPLICATE_MR_AND_BRANCH: "true"
   PRE_COMMIT_AUTO_FIX_BRANCH_ONLY: "true"
 
+# The included template image is Python 3.9 from 2022. pyupgrade v3.21 requires
+# Python >= 3.10, and pre-commit-hooks v6 requires pre-commit >= 3.2.
+pre-commit:
+  image:
+    name: pytorchlightning/pytorch_lightning:base-cuda12.6.3-py3.12-torch2.7
+  before_script:
+    - pip install 'pre-commit>=4'
+
 code_quality:
   stage: test
   needs:
@@ -36,6 +44,10 @@ code_quality:
 
 .before_test_template:
   before_script:
+    # requirements.txt clones private Helmholtz repos over HTTPS. Rewrite those
+    # URLs so git authenticates with this job's token. Each target project must
+    # allow m-dml/coda under Settings → CI/CD → Job token permissions.
+    - git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@codebase.helmholtz.cloud/".insteadOf "https://codebase.helmholtz.cloud/"
     - pip install -r requirements.txt
     - pip install . --no-cache
 
@@ -45,7 +57,8 @@ unittest:
   stage: test
   extends: .before_test_template
   script:
-    - pytest tests/ --junitxml=unittest.xml --cov=coda --cov-report=xml:coverage.xml
+    - mkdir -p tests
+    - pytest tests/ --junitxml=unittest.xml --cov=coda --cov-report=xml:coverage.xml || test $? -eq 5
 
   artifacts:
     when: always

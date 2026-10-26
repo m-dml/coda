@@ -13,7 +13,7 @@ from hydra.conf import MISSING
 class MaskedObservationsDAModel:
     """Lightning module for CODA."""
 
-    _target_: str = "coda.modules.lightning.DataAssimilationModel"
+    _target_: str = "coda.lightning_module.data_assimilation.DataAssimilationModel"
     _recursive_: bool = False
     optimizer: Any = MISSING
     feature_builder: Any = MISSING
@@ -21,3 +21,4 @@ class MaskedObservationsDAModel:
     alpha: float = 1.0
     model_error_std: float = 0.1
     field_scale: Any = None
+    log_parameter_error: bool = False

@@ -3,14 +3,15 @@ defaults:
   - /hydra/callbacks:
       - log_git_hash
   - window: weak_constraint_base
-  - test_window: inference_from_weak
+  - inference_window: inference_from_weak
   - feature_builder: masked_observations_feature_builder_base
-  - loader: l96_one_level_slow_variables.yaml
-  - assimilation_network: unet_2d_to_1d
-  - lightning_trainer@trainer: trainer_base
+  - loader: l96_1lvl
+  - assimilation_network: unet_2d_to_1d_l96
+  - trainer: overfit
   - optimizer@optimizer: adam_base
   - lightning_module: masked_observations_da_model_base
   - forward_operator: l96_forward_operator_base
+  - parametrization_network: null
   - lightning_logger: tensorboard_logger_base
 
   - override hydra/launcher: local
@@ -22,6 +23,7 @@ defaults:
 output_dir_base_path: "/home/vadim/Dev/coda-deterministic"
 print_config: true
 debug: false
+run_folder: ${if_debug:${debug},debug/}
 random_seed: 111
 
 optimizer:
@@ -32,6 +34,12 @@ feature_builder:
 
 lightning_module:
   alpha: 1.0
+
+trainer:
+  callbacks:
+    - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+      save_last: true
+      save_top_k: 1
 
 hydra:
   job:

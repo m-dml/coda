@@ -2,6 +2,7 @@
 
 Follow naming covention by keeping the same name for the config class as the class itself.
 """
+
 from dataclasses import dataclass
 from typing import Any
 
@@ -9,80 +10,50 @@ from hydra.conf import MISSING
 
 
 @dataclass
-class FullyConvolutionalNetwork:
-    """Hydra config for Fully Convolutional Network."""
+class ParametrizationNetwork:
+    """Architecture for a tendency correction, plus the fields a column model reads."""
 
-    _target_: str = "coda.network.fully_convolutional.FullyConvolutionalNetwork"
-    _recursive_: bool = False
-    layers: Any = MISSING
-    convolution: Any = MISSING
+    tracer_keys: Any = None
+    inputs: Any = None
+    network: Any = MISSING
+
+
+@dataclass
+class ConvStack:
+    """Hydra config for a convolution sequence."""
+
+    _target_: str = "coda.network.unet.ConvStack"
+    channels: Any = MISSING
+    conv: Any = MISSING
+    norm: Any = None
     activation: Any = MISSING
-    batch_norm: Any = None
     dropout: Any = None
 
 
 @dataclass
-class GlobalMaxPool:
-    """Hydra config for global max pooling layer."""
+class GlobalPool:
+    """Hydra config for dropping one axis by a max, a mean, or the center index."""
 
-    _target_: str = "coda.network.unet.GlobalMaxPool"
-    dim: Any = -1
-
-
-@dataclass
-class GlobalAvgPool:
-    """Hydra config for global avg pooling layer."""
-
-    _target_: str = "coda.network.unet.GlobalAvgPool"
-    dim: Any = -1
+    _target_: str = "coda.network.unet.GlobalPool"
+    reduction: str = "max"
+    dim: int = -2
 
 
 @dataclass
-class ConvolutionalEncodingBlock:
-    """Hydra config for convolutional encoding block of UNet."""
+class DeterministicHead:
+    """Hydra config for the deterministic UNet head."""
 
-    _target_: str = "coda.network.unet.ConvolutionalEncodingBlock"
-    _recursive_: bool = False
-    convolution: Any = None
-    activation: Any = None
-    layers: Any = None
-    pooling: Any = None
-    batch_norm: Any = None
-    dropout: Any = None
+    _target_: str = "coda.network.unet.DeterministicHead"
+    convolution: Any = MISSING
 
 
 @dataclass
-class ConvolutionalDecodingBlock:
-    """Hydra config for convolutional decoding block of UNet."""
+class StochasticHead:
+    """Hydra config for a head that returns a mean and a log standard deviation."""
 
-    _target_: str = "coda.network.unet.ConvolutionalDecodingBlock"
-    _recursive_: bool = False
-    convolution: Any = None
-    activation: Any = None
-    layers: Any = None
-    upscale: Any = None
-    batch_norm: Any = None
-    dropout: Any = None
-
-
-@dataclass
-class ConvolutionalEncoder:
-    """Hydra config for convolutional encoder of UNet."""
-
-    _target_: str = "coda.network.unet.encoder_builder"
-    _recursive_: bool = False
-    levels: Any = None
-    block: Any = None
-
-
-@dataclass
-class ConvolutionalDecoder:
-    """Hydra config for convolutional decoder of UNet."""
-
-    _target_: str = "coda.network.unet.decoder_builder"
-    _recursive_: bool = False
-    levels: Any = None
-    block: Any = None
+    _target_: str = "coda.network.unet.StochasticHead"
+    mean: Any = MISSING
+    log_std: Any = MISSING
 
 
 @dataclass
@@ -90,8 +61,17 @@ class Unet:
     """Hydra config for UNet."""
 
     _target_: str = "coda.network.unet.Unet"
-    _recursive_: bool = False
-    encoder: Any = None
-    decoder: Any = None
-    output_convolution: Any = None
-    global_pool: Any = None
+    encoder_channels: Any = MISSING
+    decoder_channels: Any = MISSING
+    conv_encoder: Any = MISSING
+    norm_encoder: Any = None
+    activation_encoder: Any = MISSING
+    dropout_encoder: Any = None
+    pooling: Any = None
+    conv_decoder: Any = MISSING
+    norm_decoder: Any = None
+    activation_decoder: Any = MISSING
+    dropout_decoder: Any = None
+    upscale: Any = None
+    head: Any = MISSING
+    skip_connection: Any = None

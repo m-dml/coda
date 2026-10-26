@@ -1,5 +1,4 @@
 from collections.abc import Mapping
-from typing import Optional
 
 import hydra
 import pytorch_lightning as pl
@@ -23,7 +22,8 @@ class DataAssimilationModel(pl.LightningModule):
         forward_operator: ForwardOperator,
         alpha: float = 1.0,
         model_error_std: float = 0.1,
-        field_scale: Optional[Mapping[str, float]] = None,
+        field_scale: Mapping[str, float] | None = None,
+        log_parameter_error: bool = False,
     ):
         super().__init__()
         self.feature_builder = feature_builder
@@ -33,10 +33,17 @@ class DataAssimilationModel(pl.LightningModule):
         self.alpha = alpha
         self.model_error_std = model_error_std
         self.field_scale = field_scale
+        self.log_parameter_error = log_parameter_error
+        self.parametrization_network = getattr(forward_operator, "parametrization_network", None)
+        self.free_parameters = getattr(forward_operator, "free_parameters", None)
 
     def configure_optimizers(self):
-        optimizer = hydra.utils.instantiate(self.opt_cfg, params=self.network.parameters())
-        return optimizer
+        params = list(self.network.parameters())
+        if self.parametrization_network is not None:
+            params += list(self.parametrization_network.parameters())
+        if self.free_parameters is not None:
+            params += list(self.free_parameters.parameters())
+        return hydra.utils.instantiate(self.opt_cfg, params=params)
 
     def _anchor(self, series: Series, name: str) -> Series:
         start, _ = series.spec.slices[name]
@@ -73,15 +80,27 @@ class DataAssimilationModel(pl.LightningModule):
         ]
         return torch.cat([error.flatten() for error in errors]).mean().sqrt()
 
+    def _log_parameter_error(self, stage: str, batch_size: int) -> None:
+        if not self.log_parameter_error or self.free_parameters is None:
+            return
+        for name, error in self.free_parameters.reference_error().items():
+            self.log(f"{stage}/parameter_error/{name}", error.detach(), batch_size=batch_size)
+
     def _log_by_field(self, stage: str, label: str, values: dict[str, torch.Tensor], batch_size: int) -> None:
         for name, value in values.items():
             self.log(f"{stage}/{label}/{name}", value.detach(), batch_size=batch_size)
 
     def _log_metrics(
-        self, batch: Series, states: tuple[State, ...], rollout: State, data: torch.Tensor, stage: str
+        self,
+        batch: Series,
+        window: Series,
+        states: tuple[State, ...],
+        rollout: State,
+        data: torch.Tensor,
+        stage: str,
     ) -> None:
         batch_size = batch.observation.state.fields.batch_size[0]
-        window = slice_time(batch, *batch.spec.slices["rollout"])
+        self._log_parameter_error(stage, batch_size)
         n_obs = torch.stack([mask.sum() for mask in window.operator.mask.fields.values()]).sum().clamp(min=1)
         self.log(f"{stage}/data_misfit_per_obs", data.detach() / n_obs, batch_size=batch_size)
         if batch.ground_truth is None:
@@ -110,15 +129,14 @@ class DataAssimilationModel(pl.LightningModule):
             batch_size,
         )
 
-    def _data_misfit(self, batch: Series, rollout_state: State, stage: str) -> torch.Tensor:
-        window = slice_time(batch, *batch.spec.slices["rollout"])
+    def _data_misfit(self, window: Series, rollout_state: State, stage: str) -> torch.Tensor:
         logp = window.operator.log_prob(rollout_state, window.observation, reduce_fields=False)
         per_field = {name: (-value).sum() for name, value in logp.items()}
         per_obs = {
             name: value.detach() / window.operator.mask.fields[name].sum().clamp(min=1)
             for name, value in per_field.items()
         }
-        batch_size = batch.observation.state.fields.batch_size[0]
+        batch_size = window.observation.state.fields.batch_size[0]
         self._log_by_field(stage, "data_misfit_by_field", per_field, batch_size)
         self._log_by_field(stage, "data_misfit_per_obs_by_field", per_obs, batch_size)
         return sum(per_field.values())
@@ -140,8 +158,7 @@ class DataAssimilationModel(pl.LightningModule):
         self._log_by_field(stage, "model_error_by_field", per_field, batch_size)
         return sum(per_field.values())
 
-    def _rollout(self, batch: Series, initial: State) -> State:
-        window = slice_time(batch, *batch.spec.slices["rollout"])
+    def _rollout(self, batch: Series, window: Series, initial: State) -> State:
         return self.forward_operator.rollout(
             output_times=window.observation.state.time_axis,
             x0=initial,
@@ -151,12 +168,17 @@ class DataAssimilationModel(pl.LightningModule):
 
     def assimilation_loss(self, batch: Series, stage: str) -> torch.Tensor:
         states = self.predict_initial_conditions(batch)
-        rollout = self._rollout(batch, states[0])
-        data = self._data_misfit(batch, rollout, stage)
-        self.log(f"{stage}/data_misfit", data, batch_size=batch.observation.state.fields.batch_size[0])
-        self._log_metrics(batch, states, rollout, data, stage)
+        window = slice_time(batch, *batch.spec.slices["rollout"])
+        rollout = self._rollout(batch, window, states[0])
+        batch_size = batch.observation.state.fields.batch_size[0]
+        data = self._data_misfit(window, rollout, stage)
+        self.log(f"{stage}/data_misfit", data, batch_size=batch_size)
+        self._log_metrics(batch, window, states, rollout, data, stage)
         if len(states) == 1:
-            return data
-        model = self._model_error(batch, rollout, states[1], stage)
-        self.log(f"{stage}/model_error", model, batch_size=batch.observation.state.fields.batch_size[0])
-        return data + self.alpha * model
+            loss = data
+        else:
+            model = self._model_error(batch, rollout, states[1], stage)
+            self.log(f"{stage}/model_error", model, batch_size=batch_size)
+            loss = data + self.alpha * model
+        self.log(f"{stage}/loss", loss, batch_size=batch_size)
+        return loss

@@ -1,0 +1,79 @@
+# @package _global_
+defaults:
+  - override /window: weak_constraint
+  - override /feature_builder: masked_observations_feature_builder_base
+  - override /loader: gotm_nns_npzd
+  - override /assimilation_network: unet_2d_to_1d_gotm_npzd
+  - override /trainer: overfit
+  - override /optimizer@optimizer: adam_base
+  - override /lightning_module: masked_observations_da_model_base
+  - override /forward_operator: gotm_npzd_forward_operator_base
+
+  - _self_ # should be last in defaults list to override everything in structured config with here defined values
+
+output_dir_base_path: "/gpfs/work/zinchenk/experiments/nns-npzd-10y-base/output"
+print_config: true
+debug: false
+random_seed: 927354126
+
+optimizer:
+  lr: 0.0001
+
+loader:
+  train_start_date: "2000-01-02 00:00:00"
+  train_end_date: "2001-12-31 23:00:00"
+  test_start_date: "2009-01-01 00:00:00"
+  test_end_date: "2010-01-01 00:00:00"
+  obs_scale_factor: 0.001
+  observation_time: [0, 6, 12, 18]
+  batch_size: 16
+
+window:
+  # hours
+  a1: 24
+  a2: 24
+  b1: 24
+  b2: 24
+  w: 24
+  r: 24
+  shift: 1
+
+feature_builder:
+  field_order: ["npzd_nut", "npzd_phy", "npzd_zoo", "npzd_det"]
+  window: ${window}
+
+lightning_module:
+  alpha: 1.0
+  model_error_std: 0.1
+
+forward_operator:
+  path_fabm_file: "/gpfs/work/zinchenk/experiments/nns-npzd-10y-base/data/fabm.yaml"
+  path_gotm_file: "/gpfs/work/zinchenk/experiments/nns-npzd-10y-base/data/gotm.yaml"
+  device: "cpu"
+  repair_state: true
+  learn_parameters: false
+
+checkpoint:
+  path: null
+  mode: resume
+  include: null
+  reset_early_stopping: false
+
+trainer:
+  precision: 64-true
+  max_epochs: 1
+  log_every_n_steps: 1
+  detect_anomaly: true
+  callbacks:
+    - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+      save_last: true
+      save_top_k: 1
+
+hydra:
+  job:
+    chdir: true
+  sweep:
+    dir: ${output_dir_base_path}/deterministic/da/${run_folder}multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    subdir: ${hydra.job.num}
+  run:
+    dir: ${output_dir_base_path}/deterministic/da/${run_folder}${now:%Y-%m-%d}/${now:%H-%M-%S}

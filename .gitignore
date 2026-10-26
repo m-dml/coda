@@ -1,5 +1,5 @@
 # working directory
-outputs/
+output/
 _data/
 _version.py
 
