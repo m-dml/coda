@@ -4,7 +4,7 @@ defaults:
   - _self_
 
 timeout_min: 4320 # maximum time for the job in minutes
-cpus_per_task: ${datamodule.num_workers}
+cpus_per_task: ${loader.num_workers}
 tasks_per_node: ${trainer.devices} # == gpus_per_node
 nodes: ${trainer.num_nodes}
 name: ${hydra.job.name}

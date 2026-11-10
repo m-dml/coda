@@ -15,8 +15,9 @@ defaults:
 
   - _self_
 
+# 13 observation channels, plus I_0 and log10(nuh).
 encoder_channels:
-  - [13, 32, 32]
+  - [15, 32, 32]
   - [32, 64, 64]
   - [64, 128, 128]
 decoder_channels:
