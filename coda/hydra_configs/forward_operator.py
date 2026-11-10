@@ -46,3 +46,21 @@ class GOTMNPZDNNForwardOperator:
     inputs: Any = None
     field_scale: Any = None
     learn_parameters: bool = False
+
+
+@dataclass
+class GOTMNPZDResidualForwardOperator:
+    """GOTM transport with the analytical NPZD reaction plus a network correction."""
+
+    _target_: str = "coda.forward_operator.gotm_npzd_nn.GOTMNPZDResidualForwardOperator"
+    _recursive_: bool = False
+    path_fabm_file: Any = None
+    path_gotm_file: Any = None
+    repair_state: bool = True
+    device: str = "cpu"
+    parametrization_network: Any = None
+    tracer_keys: Any = None
+    inputs: Any = None
+    field_scale: Any = None
+    learn_parameters: bool = False
+    freeze_parameters: bool = False

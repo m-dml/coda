@@ -2,6 +2,8 @@
 output/
 _data/
 _version.py
+experiments/
+scripts/pull_output.sh
 
 # IDE files
 .idea/

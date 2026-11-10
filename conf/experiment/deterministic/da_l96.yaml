@@ -4,14 +4,14 @@ defaults:
   - override /feature_builder: masked_observations_feature_builder_base
   - override /loader: l96_1lvl
   - override /assimilation_network: unet_2d_to_1d_l96
-  - override /trainer: overfit
+  - override /trainer: full
   - override /optimizer@optimizer: adam_base
   - override /lightning_module: masked_observations_da_model_base
   - override /forward_operator: l96_forward_operator_base
 
   - _self_ # should be last in defaults list to override everything in structured config with here defined values
 
-output_dir_base_path: "/gpfs/work/zinchenk/experiments/l96-1lvl/output"
+output_dir_base_path: "/gpfs/work/zinchenk/experiments/the-coda-experiments"
 print_config: false
 debug: false
 random_seed: 927354126
@@ -47,7 +47,7 @@ forward_operator:
 
 trainer:
   precision: 32-true
-  max_epochs: 1
+  max_epochs: 100
   log_every_n_steps: 1
   detect_anomaly: false
   callbacks:
@@ -59,7 +59,7 @@ hydra:
   job:
     chdir: true
   sweep:
-    dir: ${output_dir_base_path}/deterministic/da/${run_folder}multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    dir: ${output_dir_base_path}/deterministic/da/${run_folder}${now:%Y-%m-%d}/${now:%H-%M-%S}
     subdir: ${hydra.job.num}
   run:
     dir: ${output_dir_base_path}/deterministic/da/${run_folder}${now:%Y-%m-%d}/${now:%H-%M-%S}

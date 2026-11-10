@@ -35,6 +35,12 @@ def gaussian_nll(endpoint, mean, std) -> dict[str, torch.Tensor]:
 STOCHASTIC_LOSSES: dict[str, Callable] = {"gaussian_nll": gaussian_nll}
 
 
+def _trainable(module: torch.nn.Module | None) -> list[torch.nn.Parameter]:
+    if module is None:
+        return []
+    return [parameter for parameter in module.parameters() if parameter.requires_grad]
+
+
 class DataAssimilationModel(pl.LightningModule):
     def __init__(
         self,
@@ -67,11 +73,9 @@ class DataAssimilationModel(pl.LightningModule):
         self.free_parameters = getattr(forward_operator, "free_parameters", None)
 
     def configure_optimizers(self):
-        params = list(self.network.parameters())
-        if self.parametrization_network is not None:
-            params += list(self.parametrization_network.parameters())
-        if self.free_parameters is not None:
-            params += list(self.free_parameters.parameters())
+        params = _trainable(self.network)
+        params += _trainable(self.parametrization_network)
+        params += _trainable(self.free_parameters)
         return hydra.utils.instantiate(self.opt_cfg, params=params)
 
     def _anchor(self, series: Series, name: str) -> Series:
