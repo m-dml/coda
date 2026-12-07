@@ -4,11 +4,16 @@ _data/
 _version.py
 experiments/
 scripts/pull_output.sh
+notes/
+notebooks/
+slides/
 
 # IDE files
 .idea/
 .vscode/
 .cursor/
+.agents/
+.claude/
 .mypy_cache
 .workspace
 
