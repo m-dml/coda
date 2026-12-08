@@ -1,0 +1,22 @@
+defaults:
+  - stochastic_head_base
+  - /convolution@mean: conv1d_base
+  - /convolution@log_std: conv1d_base
+
+  - _self_
+
+mean:
+  in_channels: 32
+  out_channels: 1
+  kernel_size: 3
+  stride: 1
+  padding: 1
+  padding_mode: "circular"
+
+log_std:
+  in_channels: 32
+  out_channels: 1
+  kernel_size: 3
+  stride: 1
+  padding: 1
+  padding_mode: "circular"

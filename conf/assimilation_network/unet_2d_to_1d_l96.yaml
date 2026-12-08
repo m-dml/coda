@@ -1,0 +1,67 @@
+defaults:
+  - unet_base
+  - /convolution@conv_encoder: conv2d_base
+  - /batch_norm@norm_encoder: batch_norm2d_base
+  - /activation@activation_encoder: re_lu_base
+  - /pooling@pooling: max_pool2d_base
+  - /dropout@dropout_encoder: null
+  - /convolution@conv_decoder: conv1d_base
+  - /batch_norm@norm_decoder: batch_norm1d_base
+  - /activation@activation_decoder: re_lu_base
+  - /convolution@upscale: conv_transpose1d_base
+  - /dropout@dropout_decoder: null
+  - skip_connection: global_pool_base
+  - head: deterministic_l96
+
+  - _self_
+
+encoder_channels:
+  - [4, 32, 32]
+  - [32, 64, 64]
+  - [64, 128, 128]
+decoder_channels:
+  - [128, 128, 64]
+  - [128, 64, 32]
+  - [64, 32, 32]
+
+conv_encoder:
+  _partial_: true
+  kernel_size: 3
+  stride: 1
+  padding: 1
+  padding_mode: "circular"
+
+norm_encoder:
+  _partial_: true
+
+activation_encoder:
+  _partial_: true
+
+pooling:
+  _partial_: true
+  kernel_size: 2
+  stride: 2
+  padding: 0
+
+conv_decoder:
+  _partial_: true
+  kernel_size: 3
+  stride: 1
+  padding: 1
+  padding_mode: "circular"
+
+norm_decoder:
+  _partial_: true
+
+activation_decoder:
+  _partial_: true
+
+upscale:
+  _partial_: true
+  kernel_size: 2
+  stride: 2
+  padding: 0
+
+skip_connection:
+  reduction: max
+  dim: -2

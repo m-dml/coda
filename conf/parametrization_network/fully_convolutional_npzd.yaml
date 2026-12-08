@@ -1,0 +1,31 @@
+defaults:
+  - parametrization_network_base
+  - /convolution@network.conv: conv1d_base
+  - /activation@network.activation: re_lu_base
+  - /batch_norm@network.norm: batch_norm1d_base
+
+  - _self_
+
+tracer_keys: ["npzd_nut", "npzd_phy", "npzd_zoo", "npzd_det"]
+inputs:
+  - name: depth
+  - name: light_par
+    scale: 100.0
+  - name: light_par0
+    scale: 100.0
+    broadcast: true
+
+network:
+  _target_: coda.network.unet.ConvStack
+  channels: [7, 32, 64, 64, 32, 4]
+  dropout: null
+  conv:
+    _partial_: true
+    kernel_size: 1
+    stride: 1
+    padding: 0
+    padding_mode: "zeros"
+  norm:
+    _partial_: true
+  activation:
+    _partial_: true

@@ -1,0 +1,12 @@
+defaults:
+  - checkpoint_base
+
+  - _self_
+
+mode: weights
+include:
+  - network
+rename:
+  network.head.convolution: network.head.mean
+allow_missing:
+  - network.head.log_std

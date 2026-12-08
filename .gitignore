@@ -1,10 +1,21 @@
 # working directory
-outputs/
-data/
+output/
+_data/
+_version.py
+experiments/
+scripts/pull_output.sh
+notes/
+notebooks/.tmp/
+slides/
 
-
-# Idea dot files
+# IDE files
 .idea/
+.vscode/
+.cursor/
+.agents/
+.claude/
+.mypy_cache
+.workspace
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -78,6 +89,7 @@ instance/
 
 # Sphinx documentation
 docs/_build/
+docs/source/_autosummary/
 
 # PyBuilder
 target/

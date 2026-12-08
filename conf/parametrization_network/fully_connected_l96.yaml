@@ -1,0 +1,19 @@
+defaults:
+  - parametrization_network_base
+  - /convolution@network.conv: conv1d_base
+  - /activation@network.activation: re_lu_base
+
+  - _self_
+
+network:
+  _target_: coda.network.unet.ConvStack
+  channels: [1, 32, 32, 1]
+  norm: null
+  dropout: null
+  conv:
+    _partial_: true
+    kernel_size: 1
+    stride: 1
+    padding: 0
+  activation:
+    _partial_: true

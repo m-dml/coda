@@ -1,0 +1,8 @@
+defaults:
+  - strong_constraint_base
+  - _self_
+
+a: 25
+b: 25
+r: 25
+shift: 1
