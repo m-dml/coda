@@ -43,6 +43,8 @@ dependencies:
       - nbconvert
       - hydra-zen
       - hydra-colorlog
+      - onnx
+      - onnxruntime
       - hydra-submitit-launcher
       - submitit
       # install from local mdml-sim using -e flag to use versions in development otherwise uncoment:

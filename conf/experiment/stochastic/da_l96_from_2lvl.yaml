@@ -11,7 +11,7 @@ defaults:
 
   - _self_ # should be last in defaults list to override everything in structured config with here defined values
 
-output_dir_base_path: "/gpfs/work/zinchenk/experiments/the-coda-experiments"
+output_dir_base_path: "/gpfs/work/zinchenk/coda-experiments/l96-2lvl/output"
 print_config: false
 debug: false
 random_seed: 927354126

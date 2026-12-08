@@ -12,7 +12,7 @@ defaults:
 
   - _self_ # should be last in defaults list to override everything in structured config with here defined values
 
-output_dir_base_path: "/gpfs/work/zinchenk/experiments/the-coda-experiments/nns-npzd-10y-base/output"
+output_dir_base_path: "/gpfs/work/zinchenk/coda-experiments/nns-npzd-10y-base/output"
 print_config: true
 debug: false
 random_seed: 927354126

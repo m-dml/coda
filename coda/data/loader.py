@@ -13,7 +13,7 @@ from adda.dataset import collate_series, FixedStepWindowDataset, Series, WindowS
 from adda.observation.data import MaskedStateObservationSet
 from adda.observation.operators import MaskedIidGaussianObsOp, random_sparse_noisy_obs
 from adda.system.state import State
-from adda.util.batch import split
+from adda.util.batch import slice_time, split
 from tensordict import TensorDict
 from torch.utils.data import DataLoader, Dataset
 
@@ -109,10 +109,14 @@ class Lorenz96DataLoader(BaseDataLoader):
         self.pin_memory = pin_memory
 
     def setup(self, *args, **kwargs):
+        if not 0.0 < self.train_valid_split < 1.0:
+            raise ValueError(f"train_valid_split must be between 0 and 1, got {self.train_valid_split}.")
         with h5py.File(self._path, "r") as file:
             x = torch.from_numpy(file["first_level"][:])
+            if x.ndim == 2:
+                x = x.unsqueeze(0)
             time_step = float(file.attrs["dt"])
-            time_axis = torch.arange(0.0, (x.shape[1]) * time_step, time_step)
+            time_axis = torch.arange(x.shape[1], dtype=torch.float64) * time_step
         ground_truth, operators, observations = random_sparse_noisy_obs(
             x=x,
             obs_noise_sd=self._sigma,
@@ -127,11 +131,16 @@ class Lorenz96DataLoader(BaseDataLoader):
                 split(ground_truth, dim=0),
             )
         ]
-        dataset = FixedStepWindowDataset(self.window, series)
-        self.train_data, self.valid_data = torch.utils.data.random_split(
-            dataset,
-            [self.train_valid_split, 1 - self.train_valid_split],
-        )
+        if len(series) == 1:
+            split_idx = int(x.shape[1] * self.train_valid_split)
+            train_series = [slice_time(series[0], 0, split_idx)]
+            valid_series = [slice_time(series[0], split_idx, x.shape[1])]
+        else:
+            split_idx = min(len(series) - 1, max(1, int(len(series) * self.train_valid_split)))
+            train_series = series[:split_idx]
+            valid_series = series[split_idx:]
+        self.train_data = FixedStepWindowDataset(self.window, train_series)
+        self.valid_data = FixedStepWindowDataset(self.window, valid_series)
 
 
 def pseudo_observations_at_hours(

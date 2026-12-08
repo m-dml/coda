@@ -1,5 +1,6 @@
 from collections.abc import Callable, Mapping
-from typing import NamedTuple
+from pathlib import Path
+from typing import Any, NamedTuple
 
 import hydra
 import pytorch_lightning as pl
@@ -117,6 +118,35 @@ class DataAssimilationModel(pl.LightningModule):
         if len(predicted) != 1:
             raise ValueError("Inference expects a window with a single initial condition.")
         return predicted[0].mean
+
+    def on_save_checkpoint(self, checkpoint: dict[str, Any]) -> None:
+        """Persist feature-builder settings so checkpoints reload without a data loader."""
+        try:
+            checkpoint["coda"] = {"feature_builder": self.feature_builder.to_config()}
+        except NotImplementedError:
+            pass
+
+    def export_onnx(
+        self,
+        path: str | Path,
+        *,
+        sample_input: torch.Tensor | Series | None = None,
+        spatial_size: int = 32,
+        opset_version: int = 17,
+        dtype: torch.dtype = torch.float32,
+    ) -> Path:
+        """Export the assimilation network and feature-builder metadata to ONNX."""
+        from coda.assimilation import export_onnx
+
+        return export_onnx(
+            self.network,
+            self.feature_builder,
+            path,
+            sample_input=sample_input,
+            spatial_size=spatial_size,
+            opset_version=opset_version,
+            dtype=dtype,
+        )
 
     def training_step(self, batch: Series, _batch_idx: int = 0) -> torch.Tensor:
         return self.assimilation_loss(batch, "training")

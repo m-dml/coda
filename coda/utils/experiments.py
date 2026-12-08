@@ -6,6 +6,7 @@ A run is a directory that contains ``.hydra/config.yaml``. Runs that resume from
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +66,14 @@ class Experiment:
             return None
         return Path(str(checkpoint.path))
 
+    def _checkpoint_path(self, name: str = "last") -> Path:
+        filename = name if name.endswith(".ckpt") else f"{name}.ckpt"
+        path = self.path / "checkpoints" / filename
+        if not path.is_file():
+            known = ", ".join(self.checkpoint_names) or "none"
+            raise FileNotFoundError(f"No checkpoint {filename} in {self.path}. Known checkpoints: {known}.")
+        return path
+
     def load_checkpoint(self, name: str = "last") -> dict[str, Any]:
         """Load a Lightning checkpoint.
 
@@ -74,12 +83,47 @@ class Experiment:
         Returns:
             dict: checkpoint mapping, including ``state_dict`` and ``global_step``.
         """
-        filename = name if name.endswith(".ckpt") else f"{name}.ckpt"
-        path = self.path / "checkpoints" / filename
-        if not path.is_file():
-            known = ", ".join(self.checkpoint_names) or "none"
-            raise FileNotFoundError(f"No checkpoint {filename} in {self.path}. Known checkpoints: {known}.")
-        return torch.load(path, map_location="cpu", weights_only=False)
+        return torch.load(self._checkpoint_path(name), map_location="cpu", weights_only=False)
+
+    def load_assimilator(
+        self,
+        name: str = "last",
+        *,
+        field_scale: Mapping[str, float] | None = None,
+        forcing_scale: Mapping[str, float] | None = None,
+        field_order: Sequence[str] | None = None,
+        device: str | torch.device = "cpu",
+    ):
+        """Load an :class:`~coda.assimilation.Assimilator` for one checkpoint of this run."""
+        from coda.assimilation import Assimilator
+
+        return Assimilator.load(
+            self._checkpoint_path(name),
+            config_path=self.path / ".hydra" / "config.yaml",
+            field_scale=field_scale,
+            forcing_scale=forcing_scale,
+            field_order=field_order,
+            device=device,
+        )
+
+    def load_forward_operator(
+        self,
+        name: str = "last",
+        *,
+        field_scale: Mapping[str, float] | None = None,
+        device: str | torch.device = "cpu",
+        **operator_overrides: Any,
+    ):
+        """Load the configured :class:`~coda.forward_operator.base.ForwardOperator` for one checkpoint of this run."""
+        from coda.assimilation import load_forward_operator
+
+        return load_forward_operator(
+            self._checkpoint_path(name),
+            config_path=self.path / ".hydra" / "config.yaml",
+            field_scale=field_scale,
+            device=device,
+            **operator_overrides,
+        )
 
     def scalars(self) -> pd.DataFrame:
         """Every TensorBoard scalar as columns ``step``, ``tag``, and ``value``.

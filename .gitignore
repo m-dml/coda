@@ -5,7 +5,7 @@ _version.py
 experiments/
 scripts/pull_output.sh
 notes/
-notebooks/
+notebooks/.tmp/
 slides/
 
 # IDE files
