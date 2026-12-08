@@ -1,5 +1,6 @@
 """Module contains abstract class for feature builders and implementaions for some common cases."""
 
+import importlib
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -44,6 +45,20 @@ class FeatureBuilder(ABC):
         Returns:
             State: state object containing predictions
         """
+
+    def to_config(self) -> dict[str, Any]:
+        """Return a JSON-serializable config dictionary for this feature builder."""
+        raise NotImplementedError(f"{type(self).__name__} does not implement to_config().")
+
+    @classmethod
+    def from_config(cls, config: Mapping[str, Any]) -> "FeatureBuilder":
+        """Reconstruct a feature builder from a serialized config dictionary."""
+        target_path = config.get("class")
+        if target_path and cls is FeatureBuilder:
+            module_name, _, attr_name = str(target_path).rpartition(".")
+            target_cls = getattr(importlib.import_module(module_name), attr_name)
+            return target_cls.from_config(config)
+        raise NotImplementedError(f"{cls.__name__} does not implement from_config().")
 
 
 class MaskedObservationsFeatureBuilder(FeatureBuilder):
@@ -221,6 +236,36 @@ class MaskedObservationsFeatureBuilder(FeatureBuilder):
         batch_size = (predictions.shape[0], 1)
         return State(TensorDict(state_dict, batch_size=batch_size), time_axis=time_axis)
 
+    def to_config(self) -> dict[str, Any]:
+        """Return a JSON-serializable config dictionary for this feature builder."""
+        past, future = self.extents("ic")
+        return {
+            "class": f"{type(self).__module__}.{type(self).__qualname__}",
+            "window": {"a": past, "b": future},
+            "field_order": None if self.field_order is None else list(self.field_order),
+            "add_relative_time": bool(self.add_relative_time),
+            "add_time_x_values": bool(self.add_time_x_values),
+            "fill_nan": float(self.fill_nan),
+            "flatten_spatial": bool(self.flatten_spatial),
+            "field_scale": (
+                None if self.field_scale is None else {str(k): float(v) for k, v in self.field_scale.items()}
+            ),
+        }
+
+    @classmethod
+    def from_config(cls, config: Mapping[str, Any]) -> "MaskedObservationsFeatureBuilder":
+        """Reconstruct a feature builder from a serialized config dictionary."""
+        params = dict(config)
+        target_path = params.pop("class", None)
+        if target_path:
+            module_name, _, attr_name = str(target_path).rpartition(".")
+            target_cls = getattr(importlib.import_module(module_name), attr_name)
+            if target_cls is not cls and issubclass(target_cls, cls):
+                return target_cls.from_config(config)
+        if params.get("field_order") is not None:
+            params["field_order"] = tuple(params["field_order"])
+        return cls(**params)
+
 
 _DIFFUSIVITY_FLOOR = 1e-12
 
@@ -272,6 +317,14 @@ class GOTMNPZDFeatureBuilder(MaskedObservationsFeatureBuilder):
     def __init__(self, forcing_scale: Mapping[str, float] | None = None, **kwargs):
         super().__init__(**kwargs)
         self.forcing_scale = forcing_scale
+
+    def to_config(self) -> dict[str, Any]:
+        """Return a JSON-serializable config dictionary for this feature builder."""
+        config = super().to_config()
+        config["forcing_scale"] = (
+            None if self.forcing_scale is None else {str(k): float(v) for k, v in self.forcing_scale.items()}
+        )
+        return config
 
     def _forcing_channels(self, forcing: State, nlev: int) -> torch.Tensor:
         if not self.forcing_scale:

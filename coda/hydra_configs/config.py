@@ -11,7 +11,12 @@ from hydra.conf import ConfigStore, MISSING
 from omegaconf import OmegaConf
 
 from coda.hydra_configs.feature_builder import GOTMNPZDFeatureBuilder, MaskedObservationsFeatureBuilder
-from coda.hydra_configs.forward_operator import GOTMNPZDForwardOperator, GOTMNPZDNNForwardOperator, L96ForwardOperator
+from coda.hydra_configs.forward_operator import (
+    GOTMNPZDForwardOperator,
+    GOTMNPZDNNForwardOperator,
+    GOTMNPZDResidualForwardOperator,
+    L96ForwardOperator,
+)
 from coda.hydra_configs.lightning import MaskedObservationsDAModel
 from coda.hydra_configs.loader import GOTMNPZDDataLoader, InferenceWindow, Lorenz96DataLoader, StrongWindow, WeakWindow
 from coda.hydra_configs.network import DeterministicHead, GlobalPool, ParametrizationNetwork, StochasticHead, Unet
@@ -84,6 +89,11 @@ def register_configs() -> None:
     cs.store(
         name="gotm_npzd_nn_forward_operator_base",
         node=GOTMNPZDNNForwardOperator,
+        group=forward_operator_group,
+    )
+    cs.store(
+        name="gotm_npzd_residual_forward_operator_base",
+        node=GOTMNPZDResidualForwardOperator,
         group=forward_operator_group,
     )
 

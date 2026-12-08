@@ -86,3 +86,4 @@ class GOTMNPZDDataLoader:
     drop_last_batch: bool = False
     num_workers: int = 0
     pin_memory: bool = False
+    tracer_components: Any = None

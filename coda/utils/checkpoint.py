@@ -26,6 +26,8 @@ def build_module(
     Returns:
         pl.LightningModule: module with freshly initialized weights.
     """
+    if cfg.forward_operator.get("freeze_parameters") and not cfg.checkpoint.path:
+        raise ValueError("freeze_parameters requires checkpoint.path so the tuned NPZD coefficients are loaded.")
     builder_kwargs = {"field_scale": field_scale}
     if forcing_scale is not None and "forcing_scale" in cfg.feature_builder:
         builder_kwargs["forcing_scale"] = forcing_scale
