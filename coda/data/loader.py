@@ -13,11 +13,15 @@ from adda.dataset import collate_series, FixedStepWindowDataset, Series, WindowS
 from adda.observation.data import MaskedStateObservationSet
 from adda.observation.operators import MaskedIidGaussianObsOp, random_sparse_noisy_obs
 from adda.system.state import State
-from adda.util.batch import split
+from adda.util.batch import slice_time, split
 from tensordict import TensorDict
 from torch.utils.data import DataLoader, Dataset
 
 from coda.data.feature_builder import npzd_forcing_scale
+
+# nersc/ecosmo stores its nitrogen tracers as mg C m-3. The molar C:N ratio is 6.625 and the carbon mass is 12.01 mg
+# per mmol, both from ecosmo_operational.F90. Dividing by this factor returns mmol N m-3, the unit of the NPZD tracers.
+MG_C_PER_MMOL_N = 6.625 * 12.01
 
 
 class BaseDataLoader(pl.LightningDataModule):
@@ -105,10 +109,14 @@ class Lorenz96DataLoader(BaseDataLoader):
         self.pin_memory = pin_memory
 
     def setup(self, *args, **kwargs):
+        if not 0.0 < self.train_valid_split < 1.0:
+            raise ValueError(f"train_valid_split must be between 0 and 1, got {self.train_valid_split}.")
         with h5py.File(self._path, "r") as file:
             x = torch.from_numpy(file["first_level"][:])
+            if x.ndim == 2:
+                x = x.unsqueeze(0)
             time_step = float(file.attrs["dt"])
-            time_axis = torch.arange(0.0, (x.shape[1]) * time_step, time_step)
+            time_axis = torch.arange(x.shape[1], dtype=torch.float64) * time_step
         ground_truth, operators, observations = random_sparse_noisy_obs(
             x=x,
             obs_noise_sd=self._sigma,
@@ -123,11 +131,16 @@ class Lorenz96DataLoader(BaseDataLoader):
                 split(ground_truth, dim=0),
             )
         ]
-        dataset = FixedStepWindowDataset(self.window, series)
-        self.train_data, self.valid_data = torch.utils.data.random_split(
-            dataset,
-            [self.train_valid_split, 1 - self.train_valid_split],
-        )
+        if len(series) == 1:
+            split_idx = int(x.shape[1] * self.train_valid_split)
+            train_series = [slice_time(series[0], 0, split_idx)]
+            valid_series = [slice_time(series[0], split_idx, x.shape[1])]
+        else:
+            split_idx = min(len(series) - 1, max(1, int(len(series) * self.train_valid_split)))
+            train_series = series[:split_idx]
+            valid_series = series[split_idx:]
+        self.train_data = FixedStepWindowDataset(self.window, train_series)
+        self.valid_data = FixedStepWindowDataset(self.window, valid_series)
 
 
 def pseudo_observations_at_hours(
@@ -157,18 +170,35 @@ def pseudo_observations_at_hours(
     hours = torch.tensor([t.hour for t in np.asarray(date_time_axis).ravel()])
     idx = torch.nonzero(torch.isin(hours, torch.tensor(observation_hours))).squeeze(-1)
 
-    mask = torch.full_like(truth.fields, False, dtype=torch.bool)
+    mask = TensorDict(
+        {
+            key: torch.zeros(truth.fields[key].shape, dtype=torch.bool, device=truth.fields[key].device)
+            for key in truth.fields.keys()
+        },
+        batch_size=truth.fields.batch_size,
+    )
     for key in observed_names:
         mask[key][:, idx, ...] = True
     mask = State(mask, time_axis=truth.time_axis)
 
-    sigma = torch.full_like(truth.fields, 0, dtype=torch.float32)
+    sigma = TensorDict(
+        {
+            key: torch.zeros(truth.fields[key].shape, dtype=torch.float32, device=truth.fields[key].device)
+            for key in truth.fields.keys()
+        },
+        batch_size=truth.fields.batch_size,
+    )
     for key in observed_names:
         sigma[key][:, idx, ...] = field_scale[key] * obs_scale_factor[key]
     sigma = State(sigma, time_axis=truth.time_axis)
 
     operator = MaskedIidGaussianObsOp(mask=mask, sigma=sigma)
-    observations = operator.sample(truth)
+    noise_fields = {}
+    for key, value in truth.fields.items():
+        scale = sigma.fields[key].to(dtype=value.dtype, device=value.device)
+        noise_fields[key] = torch.randn(value.shape, device=value.device, dtype=value.dtype) * scale
+    noise = TensorDict(noise_fields, batch_size=truth.fields.batch_size)
+    observations = MaskedStateObservationSet(State(truth.fields + noise, time_axis=truth.time_axis), mask)
     for key in observed_names:
         torch.clamp_min_(observations.state.fields[key], 0.0)
     return operator, observations
@@ -201,6 +231,7 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         drop_last_batch: bool = False,
         num_workers: int = 0,
         pin_memory: bool = False,
+        tracer_components: Mapping[str, Sequence[str]] | None = None,
     ):
         super().__init__(window=window, test_window=test_window)
         self._path_output_file = path_output_file
@@ -226,6 +257,13 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         self.train_end_date = train_end_date
         self.test_start_date = test_start_date
         self.test_end_date = test_end_date
+        self.tracer_components = self._tracer_components(tracer_components)
+
+    @staticmethod
+    def _tracer_components(components: Mapping[str, Sequence[str]] | None) -> dict[str, tuple[str, ...]] | None:
+        if components is None:
+            return None
+        return {str(name): tuple(sources) for name, sources in components.items()}
 
     @staticmethod
     def _load_variables_by_names(ds: nc.Dataset, names: list[str], time_axis: torch.Tensor) -> State:
@@ -254,8 +292,30 @@ class GOTMNPZDDataLoader(BaseDataLoader):
         )
         self.time_axis = torch.from_numpy(ds[self._time_key][:])
         dynamic_inputs = self._load_variables_by_names(ds, self.dynamic_input_names, self.time_axis)
-        observed_vars = self._load_variables_by_names(ds, self.observed_var_names, self.time_axis)
+        if self.tracer_components is None:
+            observed_vars = self._load_variables_by_names(ds, self.observed_var_names, self.time_axis)
+        else:
+            observed_vars = self._load_aggregated_tracers(ds, self.time_axis)
         return dynamic_inputs, observed_vars
+
+    def _load_aggregated_tracers(self, ds: nc.Dataset, time_axis: torch.Tensor) -> State:
+        """Sum grouped source tracers and convert them from mg C m-3 to mmol N m-3.
+
+        Each observed name must be a key of ``tracer_components``. The members of a group are read with the same
+        squeezing as a direct load, added, and divided by the ECOSMO carbon-to-nitrogen factor.
+        """
+        missing = [name for name in self.observed_var_names if name not in self.tracer_components]
+        if missing:
+            raise KeyError(f"No tracer components configured for {missing}.")
+        variables = {}
+        for name in self.observed_var_names:
+            total = None
+            for source in self.tracer_components[name]:
+                values = torch.from_numpy(ds[source][:]).squeeze().unsqueeze(0)
+                total = values if total is None else total + values
+            variables[name] = total / MG_C_PER_MMOL_N
+        first = variables[self.observed_var_names[0]]
+        return State(TensorDict(variables, batch_size=first.shape[:2]), time_axis=time_axis)
 
     def _series_for_date_range(
         self,

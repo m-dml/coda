@@ -1,0 +1,25 @@
+defaults:
+  - gotm_npzd_base
+  - _self_
+
+path_output_file: "/gpfs/work/zinchenk/coda-experiments/nns-ecosmo-10y-base/data/nns_annual.nc"
+train_start_date: "2000-01-02 00:00:00"
+train_end_date: "2001-12-31 23:00:00"
+test_start_date: "2009-01-01 00:00:00"
+test_end_date: "2010-01-01 00:00:00"
+observed_var_names: ["npzd_nut", "npzd_phy", "npzd_zoo", "npzd_det"]
+tracer_components:
+  npzd_nut: ["ECO_no3", "ECO_nh4"]
+  npzd_phy: ["ECO_fla", "ECO_dia"]
+  npzd_zoo: ["ECO_microzoo", "ECO_mesozoo"]
+  npzd_det: ["ECO_det", "ECO_dom"]
+obs_scale_factor: 0.001
+observation_time: [0, 6, 12, 18]
+dynamic_input_names: ["I_0", "h", "nuh", "z", "zeta"]
+train_valid_split: 0.8
+shuffle_train: False
+shuffle_valid: False
+batch_size: 16
+drop_last_batch: False
+num_workers: 1
+pin_memory: False

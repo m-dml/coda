@@ -2,11 +2,11 @@ defaults:
   - l96_loader_base
   - _self_
 
-path: "/gpfs/work/zinchenk/experiments/l96-2lvl/data/lorenz-two_level-grid_40-forcing_10.0-dt_0.01-rk4.h5"
+path: "/gpfs/work/zinchenk/coda-experiments/l96-2lvl/data/lorenz-two_level-grid_40-forcing_10.0-dt_0.01-rk4.h5"
 noise_amplitude: 1.0
 observation_probability: 0.75
 train_valid_split: 0.8
-shuffle_train: False
+shuffle_train: true
 shuffle_valid: False
 batch_size: 8
 drop_last_batch: False

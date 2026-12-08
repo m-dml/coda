@@ -16,6 +16,7 @@ dependencies:
   - pytorch-lightning=2.5
   - hydra-core=1.3
   - matplotlib
+  - pandas
   - ipython
   - jupyterlab
   - rich
@@ -42,6 +43,8 @@ dependencies:
       - nbconvert
       - hydra-zen
       - hydra-colorlog
+      - onnx
+      - onnxruntime
       - hydra-submitit-launcher
       - submitit
       # install from local mdml-sim using -e flag to use versions in development otherwise uncoment:

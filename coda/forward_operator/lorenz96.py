@@ -42,7 +42,10 @@ class L96ParametrizedSimulator(L96SimulatorOneLevel):
 
 
 def _zero_last_layer(network: torch.nn.Module) -> None:
-    last = network.model[-1]
+    convolutions = [module for module in network.modules() if hasattr(module, "in_channels")]
+    if not convolutions:
+        raise ValueError("parametrization_network must contain at least one convolution.")
+    last = convolutions[-1]
     torch.nn.init.zeros_(last.weight)
     if last.bias is not None:
         torch.nn.init.zeros_(last.bias)
