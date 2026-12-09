@@ -52,7 +52,7 @@ class Lorenz96DataLoader:
     _recursive_: bool = False
     path: str = MISSING
     noise_amplitude: float = 1.0
-    observation_probability: float = 0.75
+    observation_probability: float = 0.25
     train_valid_split: float = 0.8
     shuffle_train: bool = True
     shuffle_valid: bool = False
